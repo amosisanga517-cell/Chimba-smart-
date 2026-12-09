@@ -961,13 +961,19 @@ def run_job(job_id):
             return {'job_id':job_id,'status':final_status}
         j=db.get(Job,job_id)
         e=ENGINES[j.engine]; ds=dataset.build(db,db.get(Project,j.project_id)); params=json.loads(j.params_json); ds['_sample_type']=params.get('sample_type')
+        if j.engine in ('resource_block_model','gempy','loopstructural') and bool(params.get('allow_survey_extrapolation',False)):
+            reason=str(params.get('survey_extrapolation_reason','')).strip()
+            if not bool(params.get('survey_extrapolation_authorized',False)):
+                raise ValueError('Survey extrapolation requires explicit survey_extrapolation_authorized=true')
+            if len(reason)<10:
+                raise ValueError('Survey extrapolation requires a reason of at least 10 characters')
         if j.engine=='gempy':
             if params.get('derive_from_drillholes'):
                 padding=float(params.get('extent_padding_m',10.0))
                 notes=[]
                 contacts,extent=derive_gempy_contacts(ds,padding,dip_convention=params.get('dip_convention') or None,
                     include_hole_ends=bool(params.get('include_hole_ends',False)),
-                    allow_extrapolation=bool(params.get('allow_survey_extrapolation',True)),notes=notes)
+                    allow_extrapolation=bool(params.get('allow_survey_extrapolation',False)),notes=notes)
                 ds['_contacts']=contacts
                 ds['_gempy_extent']=params.get('extent') or extent
                 ds['processing_warnings']=list(ds.get('processing_warnings',[]))+[f'Survey: {n}' for n in notes]
@@ -979,7 +985,7 @@ def run_job(job_id):
                 notes=[]
                 contacts,extent=derive_gempy_contacts(ds,float(params.get('extent_padding_m',10.0)),dip_convention=params.get('dip_convention') or None,
                     include_hole_ends=bool(params.get('include_hole_ends',False)),
-                    allow_extrapolation=bool(params.get('allow_survey_extrapolation',True)),notes=notes)
+                    allow_extrapolation=bool(params.get('allow_survey_extrapolation',False)),notes=notes)
                 constraints,bounds,loop_notes=derive_loop_inputs(contacts,ds.get('orientations',[]),params.get('extent') and [params['extent'][0][0],params['extent'][1][0],params['extent'][0][1],params['extent'][1][1],params['extent'][0][2],params['extent'][1][2]] or extent,float(params.get('orientation_max_distance_m',250.0)))
                 ds['_loop_constraints']=constraints; ds['_loop_extent']=bounds
                 params['constraints']=constraints; params['extent']=bounds
@@ -1101,7 +1107,7 @@ def engine_readiness(pid:str,user:User=Depends(current_user),db:Session=Depends(
     ds=dataset.build(db,db.get(Project,pid)); ds['_sample_type']=None
     drill_error=None; contacts=None; extent=None
     try:
-        contacts,extent=derive_gempy_contacts(ds,10.0,allow_extrapolation=True)
+        contacts,extent=derive_gempy_contacts(ds,10.0,allow_extrapolation=False)
     except ValueError as exc:
         drill_error=str(exc)
     rows=[]

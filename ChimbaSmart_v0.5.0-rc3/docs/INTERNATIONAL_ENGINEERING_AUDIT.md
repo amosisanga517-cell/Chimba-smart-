@@ -31,6 +31,29 @@ geological expert sign-off was supplied.
 | `frontend/field-workflows.js` | offline sync | Local queue and conflict UI exist, but true background sync and physical restart acceptance remain partially evidenced. | MEDIUM | Weak-network field work can still depend on browser foreground. | Complete service-worker/background-sync and device restart pilot. | PWA E2E |
 | `mobile/capacitor` | Capacitor | Testing APK/AAB builds exist, but production API, signing, permissions and physical lifecycle acceptance require owner/hardware evidence. | HIGH | App may not be production-ready. | Complete real-device acceptance and signing procedure. | GitHub Android workflow |
 | `.github/workflows/release.yml` | release gates | Reusable CI checks protect production build, but no manual production release was executed. | MEDIUM | No owner approval or signing evidence can be represented as PASS. | Require owner approval and protected environment. | PR CI run evidence |
+| `backend/app/engines/resource.py` `estimate_blocks` | survey extrapolation | Changed default to false; explicit authorization and reason are mandatory. Missing measured coverage is now rejected. | CRITICAL | A collar-only hole could otherwise become apparently fully 3D surveyed. | Preserve measured coverage and extrapolated ranges separately, and audit authorization. | `test_collar_only_survey_needs_extrapolation_and_is_reported` |
+| `backend/app/engines/resource.py` `estimate_blocks` | negative kriging estimates | Raw and post-treatment estimates are now separate; policy is explicit and approved. | HIGH | Silent zero-clipping could reduce metal incorrectly. | Require policy/reason for negative estimates and expose before/after sensitivity. | Negative-estimate policy and domain-membership tests |
+| `backend/app/engines/resource.py` | geological domains | Blocks are marked boundary/uncertain because there is no closed-wireframe implementation. | HIGH | Bounding-box midpoint domain assignment could be mistaken for wireframe membership. | Implement surfaces/solids/fault topology and explicit membership states. | Domain-membership result assertions |
+
+## Supplementary deep-audit status
+
+The additional domains in the supplementary directive are not inferred as
+complete merely from existing models or UI text. The following classifications
+are evidence-based:
+
+- Exploration planning/execution/target ranking: NOT IMPLEMENTED.
+- Core logging/RQD/recovery/geotechnical dictionaries: NOT IMPLEMENTED.
+- Custody and laboratory certificate reconciliation: NOT IMPLEMENTED.
+- Advanced import pipeline for GeoJSON/Shapefile/GeoPackage/DXF/LAS/certificates:
+  NOT IMPLEMENTED beyond CSV/XLSX.
+- Closed geological solids/fault/domain topology: NOT IMPLEMENTED.
+- Negative kriging treatment: PARTIALLY IMPLEMENTED and now transparent.
+- Survey extrapolation: IMPLEMENTED WITH SCIENTIFIC SAFETY TESTS.
+- Enterprise tenant: PARTIALLY IMPLEMENTED; legacy null organization scope
+  remains backward-compatible and cross-organization API tests are not yet
+  complete for every attachment/job/report/export route.
+- Physical Android/field acceptance: BLOCKED by hardware.
+- Complete database/attachment restore: NOT VERIFIED.
 
 ## Implemented in this pass
 
