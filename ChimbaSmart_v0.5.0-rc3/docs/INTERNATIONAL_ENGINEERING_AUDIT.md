@@ -1,0 +1,63 @@
+# International engineering audit
+
+## Scope and evidence
+
+Inspected: repository README and handoff files, FastAPI application and
+middleware, SQLAlchemy models, Alembic migrations, CSV/XLSX import,
+scientific engine adapters and worker code, PWA/IndexedDB/service-worker
+code, Flutter and Capacitor Android code, Docker Compose, backup scripts,
+GitHub Actions, dependency manifests and existing test reports.
+
+The application is an engineering pilot, not a Mineral Resource/Reserve or
+commercially licensed product. The repository contains real scientific
+adapters and real persisted job execution. No real field data or independent
+geological expert sign-off was supplied.
+
+## Source findings
+
+| File | Function/class | Defect or gap | Severity | Consequence | Required correction | Test/verification |
+|---|---|---|---|---|---|---|
+| `backend/app/main.py` `refresh` | refresh-token endpoint | Reuse detection now revokes the replacement and all active sessions for the user; this is stricter than silently issuing a replacement. | MEDIUM | Concurrent legitimate retries can revoke a session chain. | Balance family-ID reuse detection with offline retry grace and client clock handling. | `test_refresh_rotation_and_reuse`, `test_password_reset_request_does_not_revoke_sessions` |
+| `backend/app/main.py` `need_member` | project authorization | Organization boundary added but legacy users/projects without organization IDs remain backward-compatible. | HIGH | Existing installations need deliberate organization assignment before tenant isolation is complete. | Add organization provisioning and assignment migration workflow. | `test_project_organization_tenant_isolation` |
+| `backend/app/main.py` `approve_geological_correction` | correction approval | Correction is approved/typed and reissued, but no dedicated UI approval workflow exists. | MEDIUM | Approved data can be managed only through API. | Add PWA correction review and approval controls. | `test_geological_record_correction_requires_review_and_preserves_history` |
+| `backend/app/csv_import.py` | CSV/XLSX parser | XLSX support is now strict and routes through the same Pydantic/overlap checks as CSV. | LOW | XLSX source sheets are converted to CSV but original workbook provenance is not stored. | Store original import file/checksum and sheet metadata. | `test_xlsx_collar_import_uses_strict_validation` |
+| `backend/app/geostatistics.py` | variogram diagnostics | Experimental variograms and fit diagnostics are implemented, but anisotropic/domain fitting and expert-approved model selection remain incomplete. | HIGH | Fits must not be used as production resource estimates. | Add approved-domain variogram workflow and external reference validation. | `test_geostatistical_reference_diagnostics` |
+| `backend/app/engines/resource.py` | block estimation | Density and block data are auditable, but sub-blocks and competent-person block classification are not implemented. | HIGH | Not suitable for formal resource reporting. | Add sub-block schemas and CP review workflow. | Existing resource estimation tests |
+| `backend/app/engines/resource.py` | desurvey | Positive/negative dip conventions and extrapolation warnings exist, but independent field reference validation is absent. | HIGH | Geometry could be misleading outside synthetic data. | Execute independent reference dataset and geologist sign-off. | `test_minimum_curvature_vertical_hole_desurvey` and independent plan |
+| `backend/app/typed.py` | typed sync records | Destructive deletion is not used by sync replacement; correction APIs preserve original and audited replacement data. | LOW | Generic direct record update/delete endpoints are still incomplete. | Implement record-level CRUD permissions and immutable revisions. | Correction and sync tests |
+| `backend/app/main.py` `upload_attachment` | file upload | MIME and image-content validation are implemented, but documents/PDFs are not supported and malware scanning is absent. | MEDIUM | Geological documents need controlled storage/scanning. | Add document allowlist, AV scan hook and object metadata. | Attachment API tests |
+| `backend/app/models.py` | tenant model | Organizations are added, but no organization assignment UI or migration backfill exists. | HIGH | Legacy projects remain outside a firm tenant boundary until assigned. | Implement organization provisioning and assignment approval. | Migration and isolation tests |
+| `backend/app/main.py` | API routes | Project and job authorization is source-backed; no critical false-success route was identified in the audited job/attachment/sync paths. | LOW | Some optional features require actual hardware or external infrastructure. | Continue endpoint-by-endpoint integration review. | 139 local backend tests |
+| `frontend/field-workflows.js` | offline sync | Local queue and conflict UI exist, but true background sync and physical restart acceptance remain partially evidenced. | MEDIUM | Weak-network field work can still depend on browser foreground. | Complete service-worker/background-sync and device restart pilot. | PWA E2E |
+| `mobile/capacitor` | Capacitor | Testing APK/AAB builds exist, but production API, signing, permissions and physical lifecycle acceptance require owner/hardware evidence. | HIGH | App may not be production-ready. | Complete real-device acceptance and signing procedure. | GitHub Android workflow |
+| `.github/workflows/release.yml` | release gates | Reusable CI checks protect production build, but no manual production release was executed. | MEDIUM | No owner approval or signing evidence can be represented as PASS. | Require owner approval and protected environment. | PR CI run evidence |
+
+## Implemented in this pass
+
+- Organization/tenant boundary fields and migration.
+- Cross-organization project and sync denial test.
+- Refresh-token reuse revocation of replacement and active session chain.
+- Controlled geological record correction with original/corrected payload,
+  approval/rejection audit, and typed reprojection.
+- Strict XLSX import for drillhole/geological record types.
+- Exploratory geostatistics module: descriptive statistics, histogram,
+  declustering, experimental variograms, spherical/exponential/Gaussian
+  fits, and leave-one-out point diagnostics.
+- PWA geostatistics result display.
+- New `geostatistics` engine with real payload and UI readiness integration.
+
+## Verification
+
+- Local Python 3.12: 139 passed, 8 skipped.
+- Fresh SQLite migration through 0016: pass.
+- `alembic check`: no metadata drift.
+- Ruff undefined-name check: pass.
+- JS syntax and `git diff --check`: pass.
+- Redis/Postgres and optional GemPy/LoopStructural/pyGIMLi skips are explicit,
+  not represented as PASS.
+
+## Security summary
+
+| # | Severity | File | Lines | Vulnerability | Confidence |
+|---|----------|------|-------|---------------|------------|
+| No findings | ⚪ LOW | Reviewed changed surface | - | Security-review agent found no high-confidence exploitable vulnerability in the reviewed change set. | 8/10 |

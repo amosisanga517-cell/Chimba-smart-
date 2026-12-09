@@ -1,7 +1,7 @@
 import hashlib, json, os, pytest, secrets, uuid
 from datetime import datetime,timedelta,timezone
 from conftest import *
-from app.models import PasswordResetToken
+from app.models import PasswordResetToken,Organization,Project,ProjectMember,Record
 from app.security import create_token
 
 
@@ -45,6 +45,45 @@ def test_authorization(ctx,client):
     assert client.get(f'/sync/pull?project_id={p}',headers=o).status_code==403
     assert client.get(f'/projects/{p}/analysis',headers=o).status_code==403
     assert client.get('/sync/pull?project_id='+p).status_code==401
+
+
+def test_project_organization_tenant_isolation(ctx,client):
+    h,p=ctx
+    db=SessionLocal()
+    org_a=Organization(id=str(uuid.uuid4()),name='Org A',code='ORG-A')
+    org_b=Organization(id=str(uuid.uuid4()),name='Org B',code='ORG-B')
+    db.add_all([org_a,org_b])
+    db.commit()
+    project=db.get(Project,p)
+    project.organization_id=org_a.id
+    db.commit()
+    owner_name=None
+    for row in db.query(ProjectMember).filter_by(project_id=p).all():
+        owner=db.get(User,row.user_id); owner.organization_id=org_a.id
+        owner_name=owner.username
+    db.commit()
+    outsider_name=mkuser()
+    outsider=db.query(User).filter_by(username=outsider_name).one()
+    outsider.organization_id=org_b.id
+    db.commit()
+    db.close()
+    outsider_headers=hdr(client,outsider_name)
+    assert client.get(f'/projects/{p}/analysis',headers=outsider_headers).status_code==403
+    assert push(client,outsider_headers,rec(p,'sample',{'sample_id':'TENANT-X','sample_type':'rock_chip','lat':-3,'lon':32})).status_code==403
+
+
+def test_refresh_token_reuse_revokes_rotation_chain(client):
+    username=mkuser()
+    login=client.post('/auth/login',json={'username':username,'password':PW})
+    assert login.status_code==200
+    first=login.json()['refresh_token']
+    rotated=client.post('/auth/refresh',json={'refresh_token':first})
+    assert rotated.status_code==200
+    second=rotated.json()['refresh_token']
+    reused=client.post('/auth/refresh',json={'refresh_token':first})
+    assert reused.status_code==401
+    replacement=client.post('/auth/refresh',json={'refresh_token':second})
+    assert replacement.status_code==401
 def _fill(c,h,p):
     rs=[]
     for i in range(6):
@@ -87,6 +126,34 @@ def test_job_results_inputs_and_reports_are_project_member_only(ctx,client):
     for path in paths:
         assert client.get(path,headers=outsider).status_code==403
         assert client.get(path).status_code==401
+
+
+def test_geological_record_correction_requires_review_and_preserves_history(ctx,client):
+    h,p=ctx
+    record=rec(p,'sample',{
+        'sample_id':'CORRECTION-1','sample_type':'rock_chip','lat':-3.1,'lon':32.2,
+        'description':'Original field description','location_method':'phone_gps',
+    })
+    assert st(push(client,h,record))==['accepted']
+    requested=client.post(
+        f'/projects/{p}/records/{record["record_uuid"]}/correction',
+        json={'record_uuid':record['record_uuid'],'payload':{
+            **record['payload'],'description':'Reviewed field description',
+        },'reason':'Corrected transcription in field log'},
+        headers=h,
+    )
+    assert requested.status_code==201
+    correction=requested.json()
+    assert correction['status']=='pending'
+    approved=client.post(
+        f'/projects/{p}/corrections/{correction["id"]}/approve',
+        headers=h,
+    )
+    assert approved.status_code==200
+    assert approved.json()['status']=='approved'
+    pulled=client.get(f'/sync/pull?project_id={p}&cursor=0&limit=500',headers=h).json()['records']
+    current=next(row for row in pulled if row['record_uuid']==record['record_uuid'])
+    assert current['payload']['description']=='Reviewed field description'
 
 
 def test_surface_sample_is_separate_and_assay_can_arrive_later(ctx,client):
@@ -543,7 +610,7 @@ def test_refresh_rotation_and_reuse(client):
     replacement=first.json()['refresh_token']
     assert replacement and replacement!=refresh
     assert client.post('/auth/refresh',json={'refresh_token':refresh}).status_code==401
-    assert client.post('/auth/refresh',json={'refresh_token':replacement}).status_code==200
+    assert client.post('/auth/refresh',json={'refresh_token':replacement}).status_code==401
     assert client.get('/projects',headers={'Authorization':'Bearer '+old_access}).status_code==401
 
 

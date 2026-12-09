@@ -35,6 +35,21 @@ def test_minimum_curvature_vertical_hole_desurvey():
     assert points[100][2]==pytest.approx(400.0,abs=1e-7)
 
 
+def test_geostatistics_engine_returns_real_diagnostics():
+    ds=_dataset()
+    ds['samples']=[
+        {'sample_id':f'S{i}','e':float(row['e']), 'n':float(row['n']), 'grade':float(i+1),
+         'assay_unit':'g/t','kind':'rock_chip'}
+        for i,row in enumerate(ds['collars'])
+    ]
+    result=ENGINES['geostatistics'].run(ds,{'sample_type':'rock_chip','lag_count':6})
+    assert result['method']=='geostatistical_exploratory_diagnostics'
+    assert result['descriptive_statistics']['count']==6
+    assert len(result['experimental_variogram']['lags_m'])>=2
+    assert result['best_variogram']['model'] in ('spherical','exponential','gaussian')
+    assert result['cross_validation']['n']==6
+
+
 def test_resource_engine_creates_auditable_3d_blocks():
     ds=_dataset(); engine=ENGINES['resource_block_model']
     assert engine.validate(ds)==[]

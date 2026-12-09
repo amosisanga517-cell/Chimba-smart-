@@ -588,8 +588,74 @@ class ResourceBlockModel(Engine):
     def run(self,ds,p):
         return estimate_blocks(ds,p)
 
+class Geostatistics(Engine):
+    name='geostatistics'; version='1.0'; requires='scipy'; adapter_ready=True
+    warnings=['Geostatistical diagnostics are exploratory; expert variogram/anisotropy review is required.']
+    def validate(self,ds):
+        chosen,rows,types,ambiguous=_select_type(ds,ds.get('_sample_type'))
+        if ambiguous: return ['Chagua sample_type; aina kadhaa zina idadi sawa']
+        if len(rows)<5: return ['Geostatistics inahitaji sampuli 5+ za aina moja zenye assay ya g/t']
+        xy=np.asarray([[float(r['e']),float(r['n'])] for r in rows],dtype=float)
+        if len(np.unique(xy,axis=0))<5: return ['Geostatistics inahitaji maeneo 5 tofauti']
+        return []
+    def run(self,ds,p):
+        from ..geostatistics import (
+            descriptive_statistics,histogram,cell_declustering,
+            experimental_variogram,fit_variogram,
+        )
+        sample_type,rows,_,ambiguous=_select_type(ds,p.get('sample_type'))
+        if ambiguous or len(rows)<5: raise ValueError('Geostatistics inahitaji data ya sampuli moja ya g/t')
+        points=np.asarray([[float(r['e']),float(r['n'])] for r in rows],dtype=float)
+        grades=np.asarray([float(r['grade']) for r in rows],dtype=float)
+        extent=float(max(np.ptp(points[:,0]),np.ptp(points[:,1]),1.0))
+        pair_distances=np.linalg.norm(points[:,None,:]-points[None,:,:],axis=2)
+        max_pair=float(np.max(pair_distances))
+        max_lag=float(p.get('max_lag_m',max_pair*0.75))
+        lag_count=int(p.get('lag_count',10))
+        if not 1<=lag_count<=50: raise ValueError('lag_count lazima iwe 1..50')
+        experimental=experimental_variogram(points,grades,max_lag=max_lag,lag_count=lag_count)
+        fits=[]
+        fit_errors=[]
+        for model in ('spherical','exponential','gaussian'):
+            try:
+                fits.append(fit_variogram(experimental['lags_m'],experimental['semivariance'],model))
+            except ValueError as exc:
+                fit_errors.append(str(exc))
+        if not fits:
+            raise RuntimeError('Variogram model haikuweza kufungwa kwa data hii')
+        best=min(fits,key=lambda item:item['rmse'])
+        decluster=cell_declustering(points,grades,float(p.get('declustering_cell_size_m',max(extent/10,1.0))))
+        # Whole-hole-informed leave-one-out error at the point level.
+        predictions=[]
+        for i in range(len(points)):
+            train=np.asarray([j for j in range(len(points)) if j!=i])
+            d=np.linalg.norm(points[train]-points[i],axis=1)
+            order=np.argsort(d)[:min(int(p.get('neighbor_count',5)),len(train))]
+            dd=d[order]; gg=grades[train[order]]
+            exact=np.where(dd<1e-8)[0]
+            predicted=float(gg[exact[0]]) if len(exact) else float(np.dot(1/np.maximum(dd,1e-8)**2,gg)/np.sum(1/np.maximum(dd,1e-8)**2))
+            predictions.append({'observed_gpt':float(grades[i]),'predicted_gpt':predicted,'error_gpt':predicted-float(grades[i])})
+        errors=np.asarray([r['error_gpt'] for r in predictions],dtype=float)
+        diagnostics={
+            'method':'leave_one_out_idw_2d_diagnostic','n':len(predictions),
+            'mean_error_gpt':float(errors.mean()),'mae_gpt':float(np.abs(errors).mean()),
+            'rmse_gpt':float(np.sqrt(np.mean(errors**2))),'predictions':predictions,
+        }
+        return {
+            'method':'geostatistical_exploratory_diagnostics','engine':'geostatistics','engine_version':'1.0',
+            'sample_type':sample_type,'crs':ds['crs'],'input_hash':ds['input_hash'],
+            'descriptive_statistics':descriptive_statistics(grades),
+            'histogram':histogram(grades,int(p.get('histogram_bins',10))),
+            'declustering':decluster,'experimental_variogram':experimental,
+            'variogram_fits':fits,'best_variogram':best,'cross_validation':diagnostics,
+            'sample_points':[{'sample_id':r['sample_id'],'e':r['e'],'n':r['n'],'grade_gpt':r['grade']} for r in rows],
+            'warnings':list(self.warnings)+fit_errors+[
+                'Descriptive statistics, variogram fits and point cross-validation require geological-domain, sampling and expert review.',
+            ],
+        }
+
 class UnavailableAdapter(Engine):
     def __init__(self,name,requires,reason,version='0'): self.name=name; self.requires=requires; self.reason=reason; self.version=version; self.warnings=[reason]
     def validate(self,ds): return [self.reason]
 
-ENGINES={e.name:e for e in (Trend2D(),OrientationMean(),IDW(),DownholeComposite(),PyKrige(),ResourceBlockModel(),GemPyModel(),LoopStructuralModel(),UnavailableAdapter('pygslib','pygslib','Official OpenGeoStat Conda package is Python 3.8-era and its Linux native runtime failed import validation; source build is incompatible with Python 3.12. See docs/SERVER_ENGINE_DEPLOYMENT_REPORT.md.','0.0.0.7.1.1'),PyGIMLiERT())}
+ENGINES={e.name:e for e in (Trend2D(),OrientationMean(),IDW(),DownholeComposite(),PyKrige(),ResourceBlockModel(),Geostatistics(),GemPyModel(),LoopStructuralModel(),UnavailableAdapter('pygslib','pygslib','Official OpenGeoStat Conda package is Python 3.8-era and its Linux native runtime failed import validation; source build is incompatible with Python 3.12. See docs/SERVER_ENGINE_DEPLOYMENT_REPORT.md.','0.0.0.7.1.1'),PyGIMLiERT())}

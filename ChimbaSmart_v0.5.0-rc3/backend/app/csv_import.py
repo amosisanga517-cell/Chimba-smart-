@@ -105,3 +105,39 @@ def parse_drillhole_csv(raw: bytes, record_type: str) -> dict:
             for a,b in zip(ordered,ordered[1:]):
                 if b[0] < a[1]-1e-9: errors.append(f"Shimo {hole}: intervals zinagongana ({a[0]}–{a[1]} na {b[0]}–{b[1]} m).")
     return {"ok": not errors and bool(rows), "record_type": record_type, "rows": rows, "errors": errors, "row_count": len(rows)}
+
+
+def parse_drillhole_xlsx(raw: bytes, record_type: str) -> dict:
+    """Convert the first XLSX worksheet into the strict CSV validation pipeline."""
+    try:
+        from openpyxl import load_workbook
+    except ImportError:
+        return {
+            "ok": False, "record_type": record_type, "rows": [],
+            "errors": ["openpyxl haijasakinishwa kwenye backend."], "row_count": 0,
+        }
+    try:
+        workbook = load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
+    except Exception as exc:
+        return {
+            "ok": False, "record_type": record_type, "rows": [],
+            "errors": [f"XLSX haiwezi kusomwa: {exc}"], "row_count": 0,
+        }
+    if not workbook.sheetnames:
+        return {
+            "ok": False, "record_type": record_type, "rows": [],
+            "errors": ["XLSX haina worksheets."], "row_count": 0,
+        }
+    sheet = workbook.active
+    rows = list(sheet.iter_rows(values_only=True))
+    workbook.close()
+    if not rows:
+        return {
+            "ok": False, "record_type": record_type, "rows": [],
+            "errors": ["XLSX haina header."], "row_count": 0,
+        }
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    for row in rows:
+        writer.writerow(["" if value is None else str(value) for value in row])
+    return parse_drillhole_csv(output.getvalue().encode("utf-8"), record_type)

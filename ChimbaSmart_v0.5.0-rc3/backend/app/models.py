@@ -10,9 +10,17 @@ class User(Base):
     password_hash:Mapped[str]=S(255); role:Mapped[str]=S(40,default='field_user')
     email:Mapped[str|None]=S(254,nullable=True,unique=True,index=True)
     auth_version:Mapped[int]=mapped_column(Integer,default=0,server_default='0',nullable=False)
+    organization_id:Mapped[str|None]=S(36,nullable=True,index=True)
+class Organization(Base):
+    __tablename__='organizations'
+    id:Mapped[str]=S(primary_key=True); name:Mapped[str]=S(200)
+    code:Mapped[str]=S(100,unique=True,index=True)
+    active:Mapped[bool]=mapped_column(Boolean,default=True,nullable=False)
+    created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=utcnow)
 class Project(Base):
     __tablename__='projects'
     id:Mapped[str]=S(primary_key=True); name:Mapped[str]=S(200)
+    organization_id:Mapped[str|None]=S(36,nullable=True,index=True)
     projected_crs:Mapped[str]=S(40,default='auto')  # 'auto' (WGS84 UTM), 'arc1960', au 'EPSG:xxxxx'
     mine_site_name:Mapped[str|None]=S(200,nullable=True)
     country:Mapped[str|None]=S(100,nullable=True)
@@ -44,6 +52,22 @@ class SyncConflict(Base):
     project_id:Mapped[str]=S(index=True); record_uuid:Mapped[str]=S(index=True); device_id:Mapped[str]=S(100)
     incoming_json:Mapped[str]=mapped_column(Text); existing_json:Mapped[str]=mapped_column(Text)
     created_at_utc:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=utcnow); resolution:Mapped[str]=S(30,default='unresolved')
+
+class GeologicalRecordCorrection(Base):
+    __tablename__='geological_record_corrections'
+    __table_args__=(Index('ix_geological_corrections_project_record','project_id','record_uuid'),)
+    id:Mapped[str]=S(primary_key=True)
+    project_id:Mapped[str]=S(36,index=True)
+    record_uuid:Mapped[str]=S(36,index=True)
+    record_type:Mapped[str]=S(80)
+    original_payload_json:Mapped[str]=mapped_column(Text)
+    corrected_payload_json:Mapped[str]=mapped_column(Text)
+    reason:Mapped[str]=mapped_column(Text)
+    status:Mapped[str]=S(20,default='pending')  # pending|approved|rejected
+    requested_by:Mapped[str]=S(36)
+    reviewed_by:Mapped[str|None]=S(36,nullable=True)
+    requested_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=utcnow)
+    reviewed_at:Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
 class _Typed:
     id:Mapped[int]=mapped_column(Integer,primary_key=True,autoincrement=True)
 class Collar(_Typed,Base):

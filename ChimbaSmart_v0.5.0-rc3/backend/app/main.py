@@ -13,9 +13,9 @@ import jwt
 from . import config,dataset,typed,report
 from .engines import ENGINES,DISCLAIMER,quick
 from .engines.resource import derive_gempy_contacts,derive_loop_inputs
-from .csv_import import parse_drillhole_csv, MAX_BYTES
+from .csv_import import parse_drillhole_csv, parse_drillhole_xlsx, MAX_BYTES
 from .db import Base,engine,get_db,SessionLocal
-from .models import (User,Project,ProjectMember,Record,SyncConflict,Job,Attachment,Sample,Assay,QAWaiver,
+from .models import (Organization,GeologicalRecordCorrection,User,Project,ProjectMember,Record,SyncConflict,Job,Attachment,Sample,Assay,QAWaiver,
                      RefreshSession,PasswordResetToken,AuditEvent,utcnow,DensityMeasurement,GeologicalStructure,
                      GeophysicalSurvey,ERTElectrode,ERTMeasurement)
 from .schemas import *
@@ -58,7 +58,12 @@ def current_user(creds:HTTPAuthorizationCredentials|None=Depends(bearer),db:Sess
 def need_member(db,user,pid,owner=False):
     p=db.get(Project,pid)
     if not p: raise HTTPException(404,'Mradi haupo')
-    if user.role=='admin': return p
+    if p.organization_id and user.organization_id and p.organization_id!=user.organization_id:
+        raise HTTPException(403,'Huna ruhusa ya shirika hili')
+    if user.role=='admin':
+        if p.organization_id and user.organization_id and p.organization_id!=user.organization_id:
+            raise HTTPException(403,'Huna ruhusa ya shirika hili')
+        return p
     m=db.get(ProjectMember,(pid,user.id))
     if not m or (owner and m.role!='owner'): raise HTTPException(403,'Huna ruhusa ya mradi huu')
     return p
@@ -280,7 +285,24 @@ def refresh(b:RefreshIn,request:Request,db:Session=Depends(get_db)):
     token_hash=hashlib.sha256(b.refresh_token.encode()).hexdigest()
     session=db.query(RefreshSession).filter_by(token_hash=token_hash).first()
     now=datetime.now(timezone.utc)
-    if not session or utc_aware(session.revoked_at) or utc_aware(session.expires_at)<=now:
+    if not session:
+        audit(db,request,'auth.refresh',outcome='denied')
+        db.commit()
+        raise HTTPException(401,'Refresh token si halali')
+    if utc_aware(session.revoked_at):
+        replacement=db.get(RefreshSession,session.replaced_by) if session.replaced_by else None
+        if replacement:
+            replacement.revoked_at=now
+            for active in db.query(RefreshSession).filter_by(user_id=session.user_id,revoked_at=None).all():
+                active.revoked_at=now
+            audit(db,request,'auth.refresh_reuse_detected',actor_id=session.user_id,outcome='denied',
+                  details={'session_id':session.id,'replacement_id':replacement.id})
+            db.commit()
+            raise HTTPException(401,'Refresh token imetumika tena; vipindi vyote vya akaunti vimekatishwa')
+        audit(db,request,'auth.refresh',outcome='denied')
+        db.commit()
+        raise HTTPException(401,'Refresh token si halali')
+    if utc_aware(session.expires_at)<=now:
         audit(db,request,'auth.refresh',outcome='denied')
         db.commit()
         raise HTTPException(401,'Refresh token si halali')
@@ -403,7 +425,9 @@ def create_user(b:UserIn,admin:User=Depends(current_user),db:Session=Depends(get
     n=b.username.lower()
     if db.query(User).filter_by(username=n).first(): raise HTTPException(409,'Jina limeshatumika')
     if b.email and db.query(User).filter_by(email=b.email).first(): raise HTTPException(409,'Barua pepe tayari inatumika')
-    u=User(id=str(uuid.uuid4()),username=n,password_hash=hash_password(b.password),role=b.role,email=b.email); db.add(u); db.commit(); return {'id':u.id,'username':n,'email':u.email}
+    if b.organization_id:
+        if not db.get(Organization,b.organization_id): raise HTTPException(404,'Shirika halipo')
+    u=User(id=str(uuid.uuid4()),username=n,password_hash=hash_password(b.password),role=b.role,email=b.email,organization_id=b.organization_id); db.add(u); db.commit(); return {'id':u.id,'username':n,'email':u.email,'organization_id':u.organization_id}
 @app.patch('/admin/users/{user_id}/email')
 def update_user_email(user_id:str,b:UserEmailIn,admin:User=Depends(current_user),db:Session=Depends(get_db)):
     if admin.role!='admin': raise HTTPException(403,'Msimamizi tu')
@@ -415,16 +439,39 @@ def update_user_email(user_id:str,b:UserEmailIn,admin:User=Depends(current_user)
     db.commit()
     return {'id':user.id,'username':user.username,'email':user.email}
 
+@app.post('/admin/organizations',status_code=201)
+def create_organization(b:OrganizationIn,admin:User=Depends(current_user),db:Session=Depends(get_db)):
+    if admin.role!='admin':
+        raise HTTPException(403,'Msimamizi wa mfumo tu')
+    if db.query(Organization).filter_by(code=b.code).first():
+        raise HTTPException(409,'Organization code tayari inatumika')
+    organization=Organization(id=str(uuid.uuid4()),name=b.name,code=b.code)
+    db.add(organization); db.commit()
+    return {'id':organization.id,'name':organization.name,'code':organization.code,'active':organization.active}
+
+@app.get('/admin/organizations')
+def list_organizations(admin:User=Depends(current_user),db:Session=Depends(get_db)):
+    if admin.role!='admin':
+        raise HTTPException(403,'Msimamizi wa mfumo tu')
+    return [{'id':row.id,'name':row.name,'code':row.code,'active':row.active} for row in db.query(Organization).order_by(Organization.code).all()]
+
 @app.post('/projects',status_code=201)
 def new_project(b:ProjectIn,user:User=Depends(current_user),db:Session=Depends(get_db)):
-    p=Project(id=str(uuid.uuid4()),name=b.name,projected_crs=b.projected_crs,
+    organization_id=b.organization_id
+    if organization_id:
+        organization=db.get(Organization,organization_id)
+        if not organization or not organization.active:
+            raise HTTPException(404,'Shirika halipo au halitumiki')
+        if user.organization_id and user.organization_id!=organization_id:
+            raise HTTPException(403,'Huwezi kuunda mradi nje ya shirika lako')
+    p=Project(id=str(uuid.uuid4()),name=b.name,organization_id=organization_id,projected_crs=b.projected_crs,
               mine_site_name=b.mine_site_name,country=b.country,location_name=b.location_name,
               coordinate_units=b.coordinate_units,elevation_datum=b.elevation_datum,
               boundaries_json=canon(b.boundaries) if b.boundaries is not None else None,
               geological_metadata_json=canon(b.geological_metadata) if b.geological_metadata is not None else None,
               created_by=user.id)
     db.add(p); db.add(ProjectMember(project_id=p.id,user_id=user.id,role='owner')); db.commit()
-    return {'id':p.id,'name':p.name,'projected_crs':p.projected_crs,'mine_site_name':p.mine_site_name,
+    return {'id':p.id,'name':p.name,'organization_id':p.organization_id,'projected_crs':p.projected_crs,'mine_site_name':p.mine_site_name,
             'country':p.country,'location_name':p.location_name,'coordinate_units':p.coordinate_units,
             'elevation_datum':p.elevation_datum,'boundaries':json.loads(p.boundaries_json) if p.boundaries_json else None,
             'geological_metadata':json.loads(p.geological_metadata_json) if p.geological_metadata_json else None}
@@ -514,7 +561,9 @@ async def import_geological_csv(pid:str,request:Request,record_type:str=Form(...
     raw=await file.read(MAX_BYTES+1)
     if len(raw)>MAX_BYTES:
         raise HTTPException(413,'CSV imezidi 10 MB')
-    parsed=parse_drillhole_csv(raw,record_type)
+    filename=(file.filename or '').lower()
+    parsed=(parse_drillhole_xlsx(raw,record_type) if filename.endswith('.xlsx')
+            else parse_drillhole_csv(raw,record_type))
     if not parsed['ok']:
         raise HTTPException(422,detail={'message':'CSV ina makosa; hakuna rekodi iliyoingizwa.','row_count':parsed['row_count'],'errors':parsed['errors']})
     now=datetime.now(timezone.utc); imported=[]
@@ -549,7 +598,9 @@ async def import_drillhole_csv(pid:str,request:Request,record_type:str=Form(...)
     raw=await file.read(MAX_BYTES+1)
     if len(raw)>MAX_BYTES:
         raise HTTPException(413,'CSV imezidi 10 MB')
-    parsed=parse_drillhole_csv(raw,record_type)
+    filename=(file.filename or '').lower()
+    parsed=(parse_drillhole_xlsx(raw,record_type) if filename.endswith('.xlsx')
+            else parse_drillhole_csv(raw,record_type))
     if not parsed['ok']:
         raise HTTPException(422,detail={'message':'CSV ina makosa; hakuna rekodi iliyoingizwa.','row_count':parsed['row_count'],'errors':parsed['errors']})
     now=datetime.now(timezone.utc); imported=[]
@@ -809,6 +860,89 @@ def resolve_conflict(pid:str,conflict_id:int,b:ConflictResolveIn,user:User=Depen
           resource_type='sync_conflict',resource_id=str(conflict.id),details={'resolution':conflict.resolution})
     db.commit()
     return {'id':conflict.id,'record_uuid':conflict.record_uuid,'resolution':conflict.resolution}
+
+@app.post('/projects/{pid}/records/{record_uuid}/correction',status_code=201)
+def request_geological_correction(pid:str,record_uuid:str,b:GeologicalCorrectionIn,request:Request,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    require_permission(db,user,pid,'update')
+    record=db.query(Record).filter_by(project_id=pid,record_uuid=record_uuid).first()
+    if not record:
+        raise HTTPException(404,'Rekodi haipo')
+    model=typed.SCHEMAS.get(record.record_type)
+    if model:
+        try:
+            model.model_validate(b.payload)
+        except Exception as exc:
+            raise HTTPException(422,f'Payload ya marekebisho si halali: {exc}') from exc
+    correction=GeologicalRecordCorrection(
+        id=str(uuid.uuid4()),project_id=pid,record_uuid=record_uuid,record_type=record.record_type,
+        original_payload_json=record.payload_json,corrected_payload_json=canon(b.payload),
+        reason=b.reason.strip(),status='pending',requested_by=user.id,requested_at=utcnow(),
+    )
+    db.add(correction)
+    audit(db,request,'geological_record.correction_requested',actor_id=user.id,project_id=pid,
+          resource_type='record',resource_id=record_uuid,details={'correction_id':correction.id,'reason':correction.reason})
+    db.commit()
+    return {'id':correction.id,'project_id':pid,'record_uuid':record_uuid,'record_type':record.record_type,
+            'status':'pending','reason':correction.reason,'requested_at':correction.requested_at}
+
+@app.get('/projects/{pid}/records/{record_uuid}/corrections')
+def list_geological_corrections(pid:str,record_uuid:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    require_permission(db,user,pid,'review')
+    rows=db.query(GeologicalRecordCorrection).filter_by(project_id=pid,record_uuid=record_uuid).order_by(
+        GeologicalRecordCorrection.requested_at.desc()).all()
+    return [{'id':row.id,'record_uuid':row.record_uuid,'record_type':row.record_type,'status':row.status,
+             'reason':row.reason,'requested_by':row.requested_by,'reviewed_by':row.reviewed_by,
+             'requested_at':row.requested_at,'reviewed_at':row.reviewed_at} for row in rows]
+
+@app.post('/projects/{pid}/corrections/{correction_id}/approve')
+def approve_geological_correction(pid:str,correction_id:str,request:Request,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    require_permission(db,user,pid,'review')
+    correction=db.query(GeologicalRecordCorrection).filter_by(id=correction_id,project_id=pid).first()
+    if not correction:
+        raise HTTPException(404,'Marekebisho hayapo')
+    if correction.status!='pending':
+        raise HTTPException(409,'Marekebisho tayari yameshughulikiwa')
+    record=db.query(Record).filter_by(project_id=pid,record_uuid=correction.record_uuid).first()
+    if not record:
+        raise HTTPException(409,'Rekodi ya awali haipo')
+    payload=json.loads(correction.corrected_payload_json)
+    problem=typed.reproject(db,pid,record.record_type,record.record_uuid,payload)
+    if problem:
+        db.rollback()
+        raise HTTPException(422,problem)
+    h=sha(payload)
+    replacement=Record(
+        project_id=pid,record_uuid=correction.record_uuid,record_type=record.record_type,
+        payload_json=canon(payload),created_at_utc=record.created_at_utc,
+        updated_at_utc=datetime.now(timezone.utc),created_by=record.created_by,
+        device_id=record.device_id,source_method=record.source_method,crs=record.crs,
+        content_hash=h,client_hash=record.client_hash,
+        server_version=(record.server_version or 1)+1,
+    )
+    db.delete(record)
+    db.flush()
+    db.add(replacement)
+    correction.status='approved'; correction.reviewed_by=user.id; correction.reviewed_at=utcnow()
+    audit(db,request,'geological_record.correction_approved',actor_id=user.id,project_id=pid,
+          resource_type='record',resource_id=correction.record_uuid,
+          details={'correction_id':correction.id,'reason':correction.reason})
+    db.commit()
+    return {'id':correction.id,'record_uuid':correction.record_uuid,'status':'approved','record_server_version':replacement.server_version}
+
+@app.post('/projects/{pid}/corrections/{correction_id}/reject')
+def reject_geological_correction(pid:str,correction_id:str,request:Request,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    require_permission(db,user,pid,'review')
+    correction=db.query(GeologicalRecordCorrection).filter_by(id=correction_id,project_id=pid).first()
+    if not correction:
+        raise HTTPException(404,'Marekebisho hayapo')
+    if correction.status!='pending':
+        raise HTTPException(409,'Marekebisho tayari yameshughulikiwa')
+    correction.status='rejected'; correction.reviewed_by=user.id; correction.reviewed_at=utcnow()
+    audit(db,request,'geological_record.correction_rejected',actor_id=user.id,project_id=pid,
+          resource_type='record',resource_id=correction.record_uuid,
+          details={'correction_id':correction.id,'reason':correction.reason})
+    db.commit()
+    return {'id':correction.id,'record_uuid':correction.record_uuid,'status':'rejected'}
 @app.get('/engines')
 def engines(user:User=Depends(current_user)):
     return [{'name':e.name,'version':e.version,'requires':e.requires,'library_installed':e.library_installed,'adapter_ready':e.adapter_ready,'warnings':e.warnings} for e in ENGINES.values()]
@@ -954,8 +1088,8 @@ def run_job(job_id):
     db.close()
     return {'job_id':job_id,'status':final_status}
 ENGINE_LABELS={'trend2d':'Mwelekeo wa sampuli (trend)','orientation':'Wastani wa strike/dip','downhole_composite':'Composites za assay za mashimo','idw':'IDW 2D (ramani ya grade)',
- 'pykrige':'Kriging 2D','resource_block_model':'3D block model (IDW/kriging)','gempy':'GemPy (surfaces za 3D)','loopstructural':'LoopStructural (implicit 3D)','pygimli':'pyGIMLi ERT (jiofizikia)','pygslib':'pygslib'}
-UI_ENGINES={'trend2d','orientation','downhole_composite','idw','pykrige','resource_block_model','gempy','loopstructural','pygimli'}
+ 'pykrige':'Kriging 2D','geostatistics':'Geostatistical diagnostics','resource_block_model':'3D block model (IDW/kriging)','gempy':'GemPy (surfaces za 3D)','loopstructural':'LoopStructural (implicit 3D)','pygimli':'pyGIMLi ERT (jiofizikia)','pygslib':'pygslib'}
+UI_ENGINES={'trend2d','orientation','downhole_composite','idw','pykrige','geostatistics','resource_block_model','gempy','loopstructural','pygimli'}
 @app.get('/projects/{pid}/engine-readiness')
 def engine_readiness(pid:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
     """For every engine: is the data collected so far enough, is its library installed, and can it be run from the app?"""
