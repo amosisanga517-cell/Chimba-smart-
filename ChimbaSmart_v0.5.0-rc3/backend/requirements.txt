@@ -16,5 +16,6 @@ python-multipart==0.0.34
 Pillow==13.0.0
 
 PyKrige==1.7.3
+openpyxl==3.1.5
 redis==6.4.0
 rq==2.4.0

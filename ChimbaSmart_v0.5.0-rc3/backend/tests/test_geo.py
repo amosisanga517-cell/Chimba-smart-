@@ -28,3 +28,22 @@ def test_trend_robustly_excludes_extreme_nugget():
     r=trend(en,grades)
     assert r['ok'] and r['outliers_excluded']>=1
     assert abs(r['bearing']-90)<12
+
+
+def test_geostatistical_reference_diagnostics():
+    from app.geostatistics import (
+        descriptive_statistics, experimental_variogram, fit_variogram,
+        cell_declustering,
+    )
+    points=np.asarray([[0,0],[100,0],[200,0],[0,100],[100,100],[200,100],[100,200]],dtype=float)
+    grades=np.asarray([1.0,1.2,1.1,2.0,2.2,2.1,3.0],dtype=float)
+    stats=descriptive_statistics(grades)
+    assert stats['count']==7 and stats['minimum']==1.0 and stats['maximum']==3.0
+    decluster=cell_declustering(points,grades,100)
+    assert decluster['occupied_cells']==7
+    assert abs(decluster['declustering_weight_sum']-7.0)<1e-9
+    variogram=experimental_variogram(points,grades,max_lag=200,lag_count=5)
+    assert len(variogram['lags_m'])>=2
+    fitted=fit_variogram(variogram['lags_m'],variogram['semivariance'],'spherical')
+    assert fitted['nugget']>=0 and fitted['sill']>=fitted['nugget']
+    assert fitted['range_m']>0 and np.isfinite(fitted['rmse'])

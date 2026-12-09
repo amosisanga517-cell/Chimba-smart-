@@ -358,7 +358,19 @@ def estimate_blocks(ds: dict, params: dict) -> dict:
     min_neighbours = int(params.get("minimum_neighbours", 3))
     max_neighbours = int(params.get("maximum_neighbours", 12))
     dip_convention = params.get("dip_convention") or None
-    allow_extrapolation = bool(params.get("allow_survey_extrapolation", True))
+    allow_extrapolation = bool(params.get("allow_survey_extrapolation", False))
+    survey_extrapolation_reason = str(params.get("survey_extrapolation_reason", "")).strip()
+    survey_extrapolation_authorized = bool(params.get("survey_extrapolation_authorized", False))
+    if allow_extrapolation:
+        if not survey_extrapolation_authorized:
+            raise ValueError("Survey extrapolation requires explicit survey_extrapolation_authorized=true")
+        if len(survey_extrapolation_reason) < 10:
+            raise ValueError("Survey extrapolation requires a reason of at least 10 characters")
+    negative_policy = str(params.get("negative_estimate_policy", "preserve_raw")).lower()
+    if negative_policy not in ("preserve_raw", "zero_clip", "suppress"):
+        raise ValueError("negative_estimate_policy lazima iwe preserve_raw, zero_clip au suppress")
+    negative_policy_reason = str(params.get("negative_estimate_policy_reason", "")).strip()
+    negative_policy_approved = bool(params.get("negative_estimate_policy_approved", False))
     merge_short = bool(params.get("merge_short_residual", True))
     if not 0.1 <= composite_length <= 10: raise ValueError("composite_length_m lazima iwe 0.1..10")
     if not 0 < minimum_coverage <= 1: raise ValueError("minimum_coverage lazima iwe (0,1]")
@@ -375,6 +387,52 @@ def estimate_blocks(ds: dict, params: dict) -> dict:
     if not 1 <= min_neighbours <= max_neighbours <= 32: raise ValueError("Neighbour limits si sahihi")
     if dip_convention is not None and str(dip_convention).lower() not in DIP_CONVENTIONS:
         raise ValueError("dip_convention lazima iwe down_positive au down_negative")
+
+    survey_manifest = []
+    surveys_by_hole = defaultdict(list)
+    for survey in ds.get("surveys", []):
+        surveys_by_hole[str(survey.get("hole_id", ""))].append(survey)
+    for collar in ds.get("collars", []):
+        if collar.get("kind") != "hole":
+            continue
+        hole = str(collar.get("hole_id", "?"))
+        total_depth = _finite(collar.get("depth_m"), f"{hole}.depth_m")
+        measured = sorted(
+            (_finite(row.get("depth_m"), f"{hole}.survey.depth_m") for row in surveys_by_hole.get(hole, []))
+        )
+        measured_min = measured[0] if measured else None
+        measured_max = measured[-1] if measured else None
+        missing_top = measured_min is None or measured_min > 1e-6
+        missing_bottom = measured_max is None or measured_max < total_depth - 1e-6
+        if (missing_top or missing_bottom) and not allow_extrapolation:
+            raise ValueError(
+                f"Shimo {hole}: survey coverage haijafunika kina cha shimo "
+                f"(measured={measured_min if measured_min is not None else 'none'}.."
+                f"{measured_max if measured_max is not None else 'none'} m, total={total_depth:g} m). "
+                "Survey extrapolation imekataliwa kwa default; weka explicit authorization na reason."
+            )
+        extrapolated_ranges = []
+        if allow_extrapolation:
+            if missing_top:
+                if measured_min is None:
+                    extrapolated_ranges.append({"from_m": 0.0, "to_m": float(total_depth),
+                                               "basis": "collar_only_direction_assumed"})
+                else:
+                    extrapolated_ranges.append({"from_m": 0.0, "to_m": float(measured_min),
+                                               "basis": "collar_or_first_station_copied"})
+            if missing_bottom and measured_max is not None:
+                extrapolated_ranges.append({"from_m": float(measured_max if measured_max is not None else 0.0),
+                                           "to_m": float(total_depth),
+                                           "basis": "last_station_copied"})
+        survey_manifest.append({
+            "hole_id": hole,
+            "total_depth_m": float(total_depth),
+            "measured_station_depths_m": measured,
+            "measured_coverage": None if not measured else [float(measured_min), float(measured_max)],
+            "coverage_complete": not (missing_top or missing_bottom),
+            "extrapolated_ranges_m": extrapolated_ranges,
+            "extrapolation_authorized": allow_extrapolation and bool(extrapolated_ranges),
+        })
 
     survey_notes: list[str] = []
     composites = build_composites(ds, composite_length, minimum_coverage, dip_convention=dip_convention,
@@ -438,9 +496,11 @@ def estimate_blocks(ds: dict, params: dict) -> dict:
         kriging_variance = np.ma.filled(np.ma.asarray(kriging_variance, dtype=float), np.nan).reshape(-1)
     blocks = []
     estimated_volume = estimated_tonnes = contained_gold_g = 0.0
-    negative_clipped = 0
+    negative_affected = []
+    negative_suppressed = 0
     for index, (point, meta) in enumerate(zip(candidate_points, candidate_meta)):
         keep, d = meta
+        raw_estimate_grade = None
         if method == "ordinary_kriging_3d":
             grade = float(kriging_values[index]); variance = float(kriging_variance[index])
             if not math.isfinite(grade) or not math.isfinite(variance):
@@ -448,18 +508,33 @@ def estimate_blocks(ds: dict, params: dict) -> dict:
                 continue
             if variance < -1e-6: raise RuntimeError("PyKrige imerudisha kriging variance hasi isiyokubalika")
             variance = max(0.0, variance)
+            raw_estimate_grade = float(grade)
             if grade < 0:
-                # Ordinary kriging can undershoot next to high grades (negative weights); grade cannot be < 0.
-                grade = 0.0
-                negative_clipped += 1
+                if not negative_policy_approved or len(negative_policy_reason)<10:
+                    raise ValueError("Negative kriging estimates require explicit policy approval and a reason of at least 10 characters")
+                raw_negative_grade = float(grade)
+                if negative_policy == "preserve_raw":
+                    post_grade = raw_negative_grade
+                elif negative_policy == "zero_clip":
+                    post_grade = 0.0
+                else:
+                    negative_suppressed += 1
+                    unestimated += 1
+                    continue
+                grade = post_grade
+                negative_affected.append({
+                    "raw_grade_gpt": raw_negative_grade,
+                    "post_treatment_grade_gpt": float(post_grade),
+                })
         else:
             exact = np.where(d < 1e-8)[0]
             if len(exact): grade = float(grades[keep[exact[0]]])
             else:
                 weights = 1.0 / np.maximum(d, 1e-8) ** power
                 grade = float(np.dot(weights, grades[keep]) / weights.sum())
+            raw_estimate_grade = float(grade)
             variance = None
-        if not math.isfinite(grade) or grade < 0:
+        if not math.isfinite(grade):
             raise RuntimeError(f"{method} imerudisha grade isiyo sahihi")
         block_density = density_by_lithology.get(requested_domain, density)
         if block_density is None:  # defensive guard; validated above
@@ -469,6 +544,11 @@ def estimate_blocks(ds: dict, params: dict) -> dict:
         block = {
             "x": float(point[0]), "y": float(point[1]), "z": float(point[2]),
             "block_size_m": block_size, "grade_gpt": grade,
+            "raw_estimate_grade_gpt": raw_estimate_grade,
+            "post_processing_grade_gpt": float(grade),
+            "negative_estimate_policy": negative_policy if raw_estimate_grade < 0 else "not_applicable",
+            "geological_domain_membership": "boundary_or_uncertain",
+            "domain_membership_basis": "lithology_midpoint_composites_only_no_closed_wireframe",
             "bulk_density_t_m3": block_density, "volume_m3": volume,
             "tonnes": tonnes, "contained_gold_g": metal_g,
             "neighbour_count": int(len(keep)), "nearest_sample_m": float(d.min()),
@@ -480,6 +560,34 @@ def estimate_blocks(ds: dict, params: dict) -> dict:
             estimated_volume += volume; estimated_tonnes += tonnes; contained_gold_g += metal_g
     if not blocks:
         raise ValueError("Hakuna block yenye majirani wa kutosha ndani ya search radius")
+
+    negative_raw_values=[item["raw_grade_gpt"] for item in negative_affected]
+    negative_post_values=[item["post_treatment_grade_gpt"] for item in negative_affected]
+    negative_count=len(negative_raw_values)+negative_suppressed
+    negative_percentage=(100.0*negative_count/len(blocks)) if blocks else 0.0
+    sensitivity_density=density_by_lithology.get(requested_domain,density)
+    sensitivity_block_volume=block_size**3
+    sensitivity_tonnes=len(negative_raw_values)*sensitivity_block_volume*(sensitivity_density or 0.0)
+    negative_sensitivity={
+        "policy":negative_policy,
+        "policy_approved":negative_policy_approved,
+        "policy_reason":negative_policy_reason,
+        "affected_block_count":negative_count,
+        "processed_block_count":len(negative_raw_values),
+        "suppressed_block_count":negative_suppressed,
+        "affected_percentage":negative_percentage,
+        "mean_raw_grade_gpt":float(np.mean(negative_raw_values)) if negative_raw_values else None,
+        "mean_post_treatment_grade_gpt":float(np.mean(negative_post_values)) if negative_post_values else None,
+        "contained_gold_before_treatment_kg":(
+            sensitivity_tonnes*float(np.mean(negative_raw_values))/1000.0 if negative_raw_values else None
+        ),
+        "contained_gold_after_treatment_kg":(
+            sensitivity_tonnes*float(np.mean(negative_post_values))/1000.0 if negative_post_values else None
+        ),
+        "effect_on_mean_grade_gpt":(
+            float(np.mean(negative_post_values)-np.mean(negative_raw_values)) if negative_raw_values and negative_post_values else None
+        ),
+    }
 
     collars_by = {str(c["hole_id"]): c for c in ds.get("collars", []) if c.get("kind") == "hole"}
     used_holes = sorted({r["hole_id"] for r in selected})
@@ -503,8 +611,11 @@ def estimate_blocks(ds: dict, params: dict) -> dict:
         warnings.append(f"Collars {len(weak_elevation_source)}/{len(used_holes)} zina elevation source isiyothibitishwa au GPS ya simu. Thibitisha vertical datum na elevation kwa DGPS/DEM iliyorekebishwa/total station kabla ya kutegemea 3D Z.")
     if survey_notes:
         warnings.append(f"Trajectory ya mashimo {len(survey_notes)} imekadiriwa kwa extrapolation ya survey (angalia survey_assumptions); pima survey ya mwisho wa shimo.")
-    if negative_clipped:
-        warnings.append(f"Blocks {negative_clipped} zilipata kriging grade hasi na zimewekwa 0 (negative weights karibu na grades kubwa).")
+    if negative_affected or negative_suppressed:
+        warnings.append(
+            f"Negative kriging estimates: {len(negative_affected)} retained/processed and "
+            f"{negative_suppressed} suppressed under policy '{negative_policy}' after explicit approval/reason."
+        )
     if method == "ordinary_kriging_3d":
         warnings.append("Kriging hutumia composites zote za domain kuamua weights; search_radius/neighbours hutumika kuchagua blocks na neighbour_count pekee.")
     average_grade = (contained_gold_g / estimated_tonnes) if estimated_tonnes > 0 else None
@@ -561,10 +672,27 @@ def estimate_blocks(ds: dict, params: dict) -> dict:
         "block_count_estimated": len(blocks), "block_count_unestimated": unestimated,
         "blocks": blocks,
         "survey_assumptions": survey_notes,
+        "survey_extrapolation": {
+            "authorized": allow_extrapolation,
+            "reason": survey_extrapolation_reason if allow_extrapolation else None,
+            "hole_count": len(survey_manifest),
+            "holes_with_complete_coverage": sum(1 for row in survey_manifest if row["coverage_complete"]),
+            "manifest": survey_manifest,
+        },
+        "domain_membership": {
+            "membership_model": "lithology midpoint domain assignment only",
+            "closed_wireframe_supported": False,
+            "member_state_for_estimable_blocks": "boundary_or_uncertain",
+            "outside_domain_estimation": "disabled",
+            "unclassified": "regular grid cells beyond supported/selected composite domain are not silently classified",
+        },
+        "negative_estimate_sensitivity": negative_sensitivity,
         "quality": {
             "holes_used": len(used_holes), "collars_without_precise_gps": len(imprecise),
             "collars_with_weak_elevation_source": len(weak_elevation_source),
-            "short_composites": short_composites, "negative_kriging_clipped": negative_clipped,
+            "short_composites": short_composites,
+            "negative_kriging_processed": len(negative_affected)+negative_suppressed,
+            "negative_kriging_suppressed": negative_suppressed,
             "top_cut_applied_count": top_cut_count,
             "grid_cells": int(total_cells),
         },
@@ -591,7 +719,13 @@ def estimate_blocks(ds: dict, params: dict) -> dict:
             "cutoff_grade_gpt": cutoff, "top_cut_grade_gpt": top_cut,
             "density_by_lithology": density_by_lithology, "minimum_neighbours": min_neighbours,
             "maximum_neighbours": max_neighbours,
-            "allow_survey_extrapolation": allow_extrapolation, "merge_short_residual": merge_short,
+            "allow_survey_extrapolation": allow_extrapolation,
+            "survey_extrapolation_authorized": survey_extrapolation_authorized,
+            "survey_extrapolation_reason": survey_extrapolation_reason,
+            "negative_estimate_policy": negative_policy,
+            "negative_estimate_policy_approved": negative_policy_approved,
+            "negative_estimate_policy_reason": negative_policy_reason,
+            "merge_short_residual": merge_short,
             "density_is_user_supplied_constant": requested_domain not in density_by_lithology,
             "density_selected_by_lithology_domain": bool(density_by_lithology),
             "domain_is_selected_from_downhole_lithology_intervals": True,
@@ -611,7 +745,7 @@ def estimate_blocks(ds: dict, params: dict) -> dict:
 
 
 def derive_gempy_contacts(ds: dict, padding_m: float = 10.0, *, dip_convention: str | None = None,
-                          include_hole_ends: bool = False, allow_extrapolation: bool = True,
+                          include_hole_ends: bool = False, allow_extrapolation: bool = False,
                           notes: list[str] | None = None) -> tuple[list[dict], list[float]]:
     """Derive named lithology contacts from logged drillhole interval boundaries.
 

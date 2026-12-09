@@ -1,0 +1,60 @@
+{
+  "generated_at_utc": "2026-12-09T17:33:36Z",
+  "branch": "feature/phase-11-13-engine-audit",
+  "implementation_commit_source": "ce799c90da08e47a7a8e7ac8d8e8c5fd2b6fd15e",
+  "local_environment": {
+    "python": "3.12",
+    "backend_tests": {
+      "status": "PASS",
+      "passed": 140,
+      "skipped": 8,
+      "warnings": 4,
+      "skips": [
+        "REDIS_URL not configured",
+        "TEST_POSTGRES_URL not configured",
+        "GemPy package unavailable locally",
+        "LoopStructural package unavailable locally",
+        "pyGIMLi package unavailable locally"
+      ]
+    },
+    "ruff_undefined_names": "PASS",
+    "javascript_syntax": "PASS",
+    "python_compileall": "PASS",
+    "git_diff_whitespace": "PASS",
+    "fresh_sqlite_migration": "PASS",
+    "alembic_check": "PASS",
+    "isolated_postgis_migration": {
+      "status": "PASS",
+      "database": "PostGIS 16-3.4",
+      "passed": 1,
+      "warnings": 5
+    }
+  },
+  "pull_request_ci": {
+    "backend_postgis_redis": {"status": "PASS", "passed": 135, "skipped": 6},
+    "scientific_synthetic": {"status": "PASS", "passed": 46},
+    "real_library_acceptance": {"status": "PASS", "passed": 13, "failed": 0, "skipped": 0},
+    "engine_pwa_e2e": {"status": "PASS", "passed": 1},
+    "pwa_ui_smoke": {"status": "PASS", "checks": "43/43"},
+    "pwa_offline_e2e": {"status": "PASS", "passed": 2},
+    "flutter_pwa": {"status": "PASS"},
+    "android_build": {"status": "PASS"}
+  },
+  "pull_request_2": {
+    "url": "https://github.com/amosisanga517-cell/Chimba-smart-/pull/2",
+    "head": "11ef64622d64a204a4be77ef9e81fc990b666528",
+    "state": "OPEN",
+    "merge": "NOT_AUTHORIZED",
+    "ci": "PASS"
+  },
+  "field_validation": "NOT_PERFORMED",
+  "scientific_validation": "NOT_VERIFIED",
+  "failures": [],
+  "blocked": [
+    "Physical Android acceptance",
+    "Complete database plus attachment restore",
+    "Real field/scientific expert validation",
+    "PyGSLIB supported runtime",
+    "Commercial legal license clearance"
+  ]
+}

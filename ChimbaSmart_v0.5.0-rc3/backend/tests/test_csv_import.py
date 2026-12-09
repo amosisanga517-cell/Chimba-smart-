@@ -1,3 +1,4 @@
+import pytest
 from app.csv_import import parse_drillhole_csv
 
 
@@ -68,3 +69,21 @@ def test_csv_rejects_nan_inf_and_negative_assay_values():
             f'hole_id,from_m,to_m,value_num\nDDH-1,0,1,{value}\n'.encode(), 'assay')
         assert result['ok'] is False, value
         assert result['rows'] == [], value
+
+
+def test_xlsx_collar_import_uses_strict_validation():
+    pytest.importorskip('openpyxl')
+    from io import BytesIO
+    from openpyxl import Workbook
+    from app.csv_import import parse_drillhole_xlsx
+
+    stream=BytesIO()
+    workbook=Workbook()
+    sheet=workbook.active
+    sheet.append(['hole_id','lat','lon','depth_m','elevation_m','elevation_source'])
+    sheet.append(['DDH-XLSX',-3.1,32.2,100,500,'dgps'])
+    workbook.save(stream)
+    result=parse_drillhole_xlsx(stream.getvalue(),'collar')
+    assert result['ok'] is True
+    assert result['row_count']==1
+    assert result['rows'][0]['hole_id']=='DDH-XLSX'

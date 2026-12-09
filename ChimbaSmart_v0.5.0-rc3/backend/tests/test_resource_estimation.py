@@ -35,6 +35,21 @@ def test_minimum_curvature_vertical_hole_desurvey():
     assert points[100][2]==pytest.approx(400.0,abs=1e-7)
 
 
+def test_geostatistics_engine_returns_real_diagnostics():
+    ds=_dataset()
+    ds['samples']=[
+        {'sample_id':f'S{i}','e':float(row['e']), 'n':float(row['n']), 'grade':float(i+1),
+         'assay_unit':'g/t','kind':'rock_chip'}
+        for i,row in enumerate(ds['collars'])
+    ]
+    result=ENGINES['geostatistics'].run(ds,{'sample_type':'rock_chip','lag_count':6})
+    assert result['method']=='geostatistical_exploratory_diagnostics'
+    assert result['descriptive_statistics']['count']==6
+    assert len(result['experimental_variogram']['lags_m'])>=2
+    assert result['best_variogram']['model'] in ('spherical','exponential','gaussian')
+    assert result['cross_validation']['n']==6
+
+
 def test_resource_engine_creates_auditable_3d_blocks():
     ds=_dataset(); engine=ENGINES['resource_block_model']
     assert engine.validate(ds)==[]
@@ -52,6 +67,8 @@ def test_resource_engine_creates_auditable_3d_blocks():
     assert result['assumptions']['downhole_qaqc_filtering_applied'] is True
     assert 'qa_qc_of_downhole_interval_assays_not_yet_integrated' not in result['assumptions']
     assert any('Mineral Resource/Reserve estimate' in warning for warning in result['warnings'])
+    assert result['domain_membership']['closed_wireframe_supported'] is False
+    assert all(block['geological_domain_membership']=='boundary_or_uncertain' for block in result['blocks'])
 
 
 def test_compositing_excludes_failed_controls_and_below_detection_intervals():
@@ -183,6 +200,15 @@ def test_negative_dip_requires_explicit_convention():
     assert first[-1]['z']<first[0]['z']<=100.0
 
 
+def test_negative_estimate_policy_must_be_explicit_and_valid():
+    ds=_dataset()
+    with pytest.raises(ValueError, match='negative_estimate_policy'):
+        estimate_blocks(ds,{
+            'bulk_density_t_m3':2.7,'composite_length_m':10,'block_size_m':25,
+            'search_radius_m':80,'domain':'ORE','negative_estimate_policy':'replace_random',
+        })
+
+
 def test_dip_convention_rejects_unknown_value():
     from app.engines.resource import apply_dip_convention
     with pytest.raises(ValueError,match='down_positive'):
@@ -198,15 +224,24 @@ def test_collar_only_survey_needs_extrapolation_and_is_reported():
     rows=build_composites(ds,10,0.8,allow_extrapolation=True,notes=notes)
     assert len(rows)==60 and len(notes)==6
     assert all('mwelekeo' in note for note in notes)
-    result=estimate_blocks(ds,{'bulk_density_t_m3':2.7,'composite_length_m':10,'block_size_m':25,'search_radius_m':80,'domain':'ORE'})
+    with pytest.raises(ValueError,match='survey coverage'):
+        estimate_blocks(ds,{'bulk_density_t_m3':2.7,'composite_length_m':10,'block_size_m':25,'search_radius_m':80,'domain':'ORE'})
+    result=estimate_blocks(ds,{
+        'bulk_density_t_m3':2.7,'composite_length_m':10,'block_size_m':25,'search_radius_m':80,'domain':'ORE',
+        'allow_survey_extrapolation':True,'survey_extrapolation_authorized':True,
+        'survey_extrapolation_reason':'Approved screening trajectory for incomplete synthetic survey coverage',
+    })
     assert len(result['survey_assumptions'])==6
     assert any('extrapolation' in w for w in result['warnings'])
+    assert result['survey_extrapolation']['authorized'] is True
+    assert len(result['survey_extrapolation']['manifest'])==6
+    assert all(row['extrapolation_authorized'] for row in result['survey_extrapolation']['manifest'])
 
 
 def test_extrapolation_can_be_disabled():
     ds=_dataset()
     ds['surveys']=[s for s in ds['surveys'] if s['depth_m']==0.0]
-    with pytest.raises(ValueError,match='survey stations 2'):
+    with pytest.raises(ValueError,match='survey coverage'):
         estimate_blocks(ds,{'bulk_density_t_m3':2.7,'composite_length_m':10,'block_size_m':25,'search_radius_m':80,'domain':'ORE','allow_survey_extrapolation':False})
 
 

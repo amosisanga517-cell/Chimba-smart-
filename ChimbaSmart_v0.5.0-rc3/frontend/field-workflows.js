@@ -529,6 +529,11 @@ function renderJobResult(job){
     if(status==='succeeded'&&engine==='resource_block_model'){
       const totals=job.result?.above_cutoff||{};
       body=`<b>3D block model — imekamilika</b><p>Method: ${esc(job.result?.estimation_method||'')} · Variogram: ${esc(job.result?.variogram_model||'—')}</p><p>Domain: ${esc(job.result?.domain||'')} · Composites: ${Number(job.result?.composite_count||0)}</p><p>Blocks zilizokadiriwa: ${Number(job.result?.block_count_estimated||0)} · Zisizokadiriwa: ${Number(job.result?.block_count_unestimated||0)}</p><p>Tani juu ya cut-off: ${Number(totals.tonnes||0).toLocaleString(undefined,{maximumFractionDigits:1})} t</p><p>Dhahabu iliyomo (makadirio): ${Number(totals.contained_gold_kg||0).toLocaleString(undefined,{maximumFractionDigits:2})} kg</p><p>Wastani wa grade juu ya cut-off: ${totals.average_grade_gpt==null?'—':Number(totals.average_grade_gpt).toFixed(2)+' g/t'} · Kanuni ya dip: ${esc(job.result?.dip_convention||'')}</p><p>CRS: ${esc(job.result?.crs||'')} · Input hash: ${esc(job.input_hash||'')}</p>${(job.result?.survey_assumptions||[]).length?`<p><b>Survey zilizokadiriwa:</b> ${(job.result.survey_assumptions||[]).length} (angalia maonyo)</p>`:''}`;
+      const surveyPolicy=job.result?.survey_extrapolation||{};
+      const negative=job.result?.negative_estimate_sensitivity||{};
+      body+=`<p class="msg"><b>Survey geometry policy:</b> ${surveyPolicy.authorized?'EXPLICITLY AUTHORIZED EXTRAPOLATION':'No extrapolation'} · Reason: ${esc(surveyPolicy.reason||'not required/not provided')} · Holes with measured coverage: ${Number(surveyPolicy.holes_with_complete_coverage||0)}/${Number(surveyPolicy.hole_count||0)}</p>`;
+      if(Array.isArray(surveyPolicy.manifest)&&surveyPolicy.manifest.some(row=>row.extrapolated_ranges_m?.length))body+=`<p class="msg"><b>Extrapolated depth ranges:</b> ${esc(surveyPolicy.manifest.filter(row=>row.extrapolated_ranges_m?.length).map(row=>`${row.hole_id}: ${(row.extrapolated_ranges_m||[]).map(r=>`${Number(r.from_m).toFixed(1)}–${Number(r.to_m).toFixed(1)} m`).join(', ')}`).join('; '))}</p>`;
+      body+=`<p><b>Domain membership:</b> ${esc(job.result?.domain_membership?.membership_model||'regular-grid midpoint domain assignment; no closed wireframe')}</p><p class="msg"><b>Negative estimate treatment:</b> ${esc(negative.policy||job.result?.assumptions?.negative_estimate_policy||'preserve_raw')} · affected=${Number(negative.affected_block_count||0)} (${Number(negative.affected_percentage||0).toFixed(2)}%) · mean raw=${negative.mean_raw_grade_gpt==null?'—':Number(negative.mean_raw_grade_gpt).toFixed(3)+' g/t'} · mean post=${negative.mean_post_treatment_grade_gpt==null?'—':Number(negative.mean_post_treatment_grade_gpt).toFixed(3)+' g/t'}</p>`;
       const cv=job.result?.cross_validation||{},tc=job.result?.top_cut||{};
       body+=`<p><b>Top-cut:</b> ${tc.enabled?'umewekwa '+Number(tc.grade_gpt).toFixed(2)+' g/t; composites zilizokatwa '+Number(tc.capped_composite_count):'haijatumika'}</p><p><b>Cross-validation (leave-one-hole-out IDW):</b> mashimo=${Number(cv.hole_count||0)} · folds=${Number(cv.folds||0)} · n=${Number(cv.n||0)} · MAE=${cv.mae_gpt==null?'—':Number(cv.mae_gpt).toFixed(3)+' g/t'} · RMSE=${cv.rmse_gpt==null?'—':Number(cv.rmse_gpt).toFixed(3)+' g/t'}</p><p class="note">${esc(cv.warning||'Cross-validation haipatikani.')}</p><p><b>Cut-off sensitivity:</b></p><table><tr><th>Cut-off (g/t)</th><th>Blocks</th><th>Tani</th><th>Au (kg)</th></tr>${(job.result?.cutoff_sensitivity||[]).map(x=>`<tr><td>${Number(x.cutoff_grade_gpt).toFixed(2)}</td><td>${Number(x.block_count)}</td><td>${Number(x.tonnes).toFixed(1)}</td><td>${Number(x.contained_gold_kg).toFixed(3)}</td></tr>`).join('')}</table>`;
       window.lastResourceBlocks=job.result?.blocks||[];renderBlockModel3D(window.lastResourceBlocks);
@@ -538,6 +543,13 @@ function renderJobResult(job){
     }else if(status==='succeeded'&&engine==='downhole_composite'){
       const rows=job.result?.composites||[];
       body=`<b>Downhole composites — imekamilika</b><p>Composites: ${rows.length} · urefu: ${Number(job.result?.composite_length_m||0)} m · input hash: ${esc(job.input_hash||'')}</p><table><tr><th>Shimo</th><th>From–To (m)</th><th>Grade</th><th>Coverage</th></tr>${rows.slice(0,100).map(x=>`<tr><td>${esc(x.hole_id)}</td><td>${Number(x.from_m).toFixed(2)}–${Number(x.to_m).toFixed(2)}</td><td>${x.grade==null?'—':Number(x.grade).toFixed(3)+' '+esc(x.unit)}</td><td>${(Number(x.coverage)*100).toFixed(0)}%</td></tr>`).join('')}</table>${rows.length>100?'<p>Inaonyesha rekodi 100 za kwanza; jumla imeonyeshwa juu.</p>':''}`;
+    }else if(status==='succeeded'&&engine==='geostatistics'){
+      const stats=job.result?.descriptive_statistics||{};
+      const experimental=job.result?.experimental_variogram||{};
+      const best=job.result?.best_variogram||{};
+      const cv=job.result?.cross_validation||{};
+      const histogram=job.result?.histogram||{};
+      body=`<b>Geostatistical diagnostics — imekamilika</b><p>n=${Number(stats.count||0)} · min=${stats.minimum==null?'—':Number(stats.minimum).toFixed(3)} · median=${stats.median==null?'—':Number(stats.median).toFixed(3)} · mean=${stats.mean==null?'—':Number(stats.mean).toFixed(3)} · max=${stats.maximum==null?'—':Number(stats.maximum).toFixed(3)} · CV=${stats.coefficient_of_variation==null?'—':Number(stats.coefficient_of_variation).toFixed(3)}</p><p>Histogram bins: ${Array.isArray(histogram.counts)?histogram.counts.join(', '):'—'}</p><table><tr><th>Lag (m)</th><th>Semivariance</th><th>Pairs</th></tr>${(experimental.lags_m||[]).map((lag,index)=>`<tr><td>${Number(lag).toFixed(1)}</td><td>${Number(experimental.semivariance?.[index]||0).toFixed(4)}</td><td>${Number(experimental.pair_counts?.[index]||0)}</td></tr>`).join('')}</table><p><b>Best fitted model:</b> ${esc(best.model||'—')} · nugget=${esc(best.nugget==null?'—':Number(best.nugget).toFixed(4))} · sill=${esc(best.sill==null?'—':Number(best.sill).toFixed(4))} · range=${esc(best.range_m==null?'—':Number(best.range_m).toFixed(1)+' m')} · RMSE=${esc(best.rmse==null?'—':Number(best.rmse).toFixed(4))}</p><p><b>Leave-one-out 2D diagnostic:</b> n=${Number(cv.n||0)} · ME=${cv.mean_error_gpt==null?'—':Number(cv.mean_error_gpt).toFixed(3)} g/t · MAE=${cv.mae_gpt==null?'—':Number(cv.mae_gpt).toFixed(3)} g/t · RMSE=${cv.rmse_gpt==null?'—':Number(cv.rmse_gpt).toFixed(3)} g/t</p><p class="note">Experimental only: model parameters require independent domain, anisotropy and geological review.</p>`;
     }else if(status==='succeeded'&&engine==='pygimli'){
       const inversion=job.result?.analysis_type==='measured_data_inversion';
       const model=job.result?.model_resistivity_ohm_m||[];
@@ -593,6 +605,9 @@ async function runAnalysis(){
   const engine=$('#jobEngine').value;
   try{
     if(!navigator.onLine)throw new Error('Uchambuzi unahitaji mtandao; data zako za field zimehifadhiwa kwenye kifaa.');
+    const surveyExtrapolationAuthorized=$('#surveyExtrapolationAuthorized')?.checked||false;
+    const surveyExtrapolationReason=$('#surveyExtrapolationReason')?.value.trim()||'';
+    if(surveyExtrapolationAuthorized&&surveyExtrapolationReason.length<10)throw new Error('Weka sababu ya angalau herufi 10 ikiwa utaruhusu survey extrapolation.');
     let params={};
     let sampleType=null;
     if(engine==='resource_block_model'){
@@ -607,7 +622,13 @@ async function runAnalysis(){
         density_by_lithology:$('#resourceDensityMap').value.trim()===''?{}:JSON.parse($('#resourceDensityMap').value),
         sensitivity_cutoffs_gpt:$('#resourceSensitivity').value.split(',').map(v=>Number(v.trim())),
         composite_length_m:1,minimum_coverage:.8,idw_power:2,minimum_neighbours:3,maximum_neighbours:12,
-        dip_convention:$('#drillDipConvention').value,allow_survey_extrapolation:true,
+        dip_convention:$('#drillDipConvention').value,
+        allow_survey_extrapolation:surveyExtrapolationAuthorized,
+        survey_extrapolation_authorized:surveyExtrapolationAuthorized,
+        survey_extrapolation_reason:surveyExtrapolationReason,
+        negative_estimate_policy:$('#negativeEstimatePolicy')?.value||'preserve_raw',
+        negative_estimate_policy_approved:$('#negativeEstimateApproved')?.checked||false,
+        negative_estimate_policy_reason:$('#negativeEstimateReason')?.value.trim()||'',
       };
       if(Object.values(params).some(v=>typeof v==='number'&&!Number.isFinite(v)))throw new Error('Vigezo vya block model lazima viwe namba halali.');
     }else if(engine==='orientation'||engine==='downhole_composite'){
@@ -633,7 +654,10 @@ async function runAnalysis(){
         params={analysis_type:'forward',electrodes:coordinates,measurements,relative_error:relativeError,synthetic_demo:true};
       }
     }else if(engine==='gempy'||engine==='loopstructural'){
-      params={derive_from_drillholes:true,extent_padding_m:10,resolution:[20,20,20],dip_convention:$('#drillDipConvention').value,allow_survey_extrapolation:true};
+      params={derive_from_drillholes:true,extent_padding_m:10,resolution:[20,20,20],dip_convention:$('#drillDipConvention').value,
+        allow_survey_extrapolation:surveyExtrapolationAuthorized,
+        survey_extrapolation_authorized:surveyExtrapolationAuthorized,
+        survey_extrapolation_reason:surveyExtrapolationReason};
     }else{
       const analysis=await(await api(`/projects/${encodeURIComponent(S.pid)}/analysis`)).json();
       const types=analysis.trend.available_sample_types||[];

@@ -23,6 +23,7 @@ class UserIn(BaseModel):
     password:str=Field(min_length=12,max_length=200)
     role:str='field_user'
     email:str|None=Field(None,max_length=254)
+    organization_id:str|None=Field(None,min_length=36,max_length=36)
     @field_validator('role')
     @classmethod
     def validate_role(cls,value):
@@ -45,6 +46,7 @@ class UserEmailIn(BaseModel):
         return value
 class ProjectIn(BaseModel):
     name:str=Field(min_length=1,max_length=200)
+    organization_id:str|None=Field(None,min_length=36,max_length=36)
     projected_crs:str='auto'
     mine_site_name:str|None=Field(None,max_length=200)
     country:str|None=Field(None,max_length=100)
@@ -104,6 +106,20 @@ class PasswordResetConfirmIn(BaseModel): token:str=Field(min_length=32,max_lengt
 class ConflictResolveIn(BaseModel):
     resolution:str=Field(pattern='^(keep_server|replace_server|rejected)$')
     payload:dict[str,Any]|None=None
+class OrganizationIn(BaseModel):
+    name:str=Field(min_length=1,max_length=200)
+    code:str=Field(min_length=2,max_length=100)
+    @field_validator('code')
+    @classmethod
+    def normalize_code(cls,value):
+        code=value.strip().upper()
+        if not re.fullmatch(r'[A-Z0-9][A-Z0-9._-]*',code):
+            raise ValueError('organization code ina herufi, namba, dot, dash au underscore')
+        return code
+class GeologicalCorrectionIn(BaseModel):
+    record_uuid:str=Field(min_length=36,max_length=36)
+    payload:dict[str,Any]
+    reason:str=Field(min_length=10,max_length=2000)
 class QAWaiverIn(BaseModel):
     batch_id:str|None=Field(None,min_length=1,max_length=100)
     reason:str=Field(min_length=10,max_length=2000)
