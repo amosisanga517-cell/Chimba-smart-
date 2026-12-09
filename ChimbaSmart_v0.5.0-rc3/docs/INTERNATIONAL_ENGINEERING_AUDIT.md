@@ -13,6 +13,11 @@ commercially licensed product. The repository contains real scientific
 adapters and real persisted job execution. No real field data or independent
 geological expert sign-off was supplied.
 
+Supplementary source verification: commit
+`ce799c90da08e47a7a8e7ac8d8e8c5fd2b6fd15e`, branch
+`feature/phase-11-13-engine-audit`, UTC `2026-12-09T17:33:36Z`,
+Python 3.12 local environment.
+
 ## Source findings
 
 | File | Function/class | Defect or gap | Severity | Consequence | Required correction | Test/verification |
