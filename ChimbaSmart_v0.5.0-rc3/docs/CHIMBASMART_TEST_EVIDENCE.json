@@ -39,6 +39,13 @@
     "flutter_pwa": {"status": "PASS"},
     "android_build": {"status": "PASS"}
   },
+  "pull_request_2": {
+    "url": "https://github.com/amosisanga517-cell/Chimba-smart-/pull/2",
+    "head": "11ef64622d64a204a4be77ef9e81fc990b666528",
+    "state": "OPEN",
+    "merge": "NOT_AUTHORIZED",
+    "ci": "PASS"
+  },
   "field_validation": "NOT_PERFORMED",
   "scientific_validation": "NOT_VERIFIED",
   "failures": [],
