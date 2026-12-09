@@ -14,10 +14,12 @@ results predate the local integration changes and do not validate them.
 
 ## Implementation PR
 
-This report is prepared as part of the implementation branch. The final
-implementation PR number, URL, CI checks, reviewer comments and disposition
-must be recorded here after the branch is pushed and the PR is opened. Do not
-merge this PR automatically. No release or production artifact publication
+The implementation is in [PR #1](https://github.com/amosisanga517-cell/Chimba-smart-/pull/1),
+from `feature/phase-11-13-engine-audit` to `main`, head
+`440de71c5aebbd1b0f7aa77fcad1c689728c1e74`. It is **OPEN** and unmerged.
+Backend, engine, Flutter/PWA, and Android checks all passed on that commit.
+No review decision or review comments were present at report time; approval
+is still required before merge. No release or production artifact publication
 is authorized by this report.
 
 ## Review checklist
@@ -29,10 +31,12 @@ is authorized by this report.
 - Unfinished commits/conflicts: no unpushed prior feature commits were present
   at baseline; local changes were retained for the requested feature branch.
 - Cross-project isolation: membership guards are used on job/result/input/
-  report reads; explicit unauthorized-job regression coverage remains a
-  follow-up.
+  report reads; tests assert that unauthenticated users and non-members cannot
+  read another project's job status, result, input snapshot, or PDF report.
+  Separate company-tenancy isolation is not testable because the schema has
+  no company/tenant entity.
 - Release checks: production artifact build remains gated behind reusable
   backend, engine, Flutter/PWA, and Android CI workflows, owner release gate,
   protected environment approval and signing secrets.
-- Final conflicts and review threads: record after PR creation/review. No
-  automatic merge is permitted.
+- Final conflicts and review threads: none present as of the report; recheck
+  before merge. No automatic merge is permitted.

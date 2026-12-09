@@ -5,10 +5,10 @@
 This audit covers the PWA and Flutter/mobile capture paths, geology and
 drillhole workflows, persisted scientific jobs, result rendering, offline
 sync, API/database controls, and GitHub Actions. Source-level findings refer
-to this repository. Green Actions evidence refers to upstream commit
-`5e2adb86fc8735849bab7a75f81716c62aba3cb9`; the initial Phase 7–10 worktree
-changes were not part of those runs. A later PR run is required to validate
-the combined change set.
+to this repository. The combined implementation was checked on PR #1 commit
+`440de71c5aebbd1b0f7aa77fcad1c689728c1e74`; all backend, engine, Flutter/PWA,
+and Android PR checks passed. The earlier upstream run on `5e2adb8` predates
+these changes and is not used as evidence for the combined branch.
 
 The test fixtures are synthetic. **No real field validation or independent
 geological/geophysical review has been performed.** Engine status below
@@ -85,15 +85,17 @@ No status here means field-validated.
 | `pygimli` | VERIFIED | Actual forward and measured-data inversion acceptance, per-survey readiness, result serialization, numerical diagnostics and PWA section path are covered synthetically. No real survey has been inverted. |
 | `pygslib` | BLOCKED | No supported reproducible native runtime was obtained; no adapter is offered as executable. See [server engine deployment report](./SERVER_ENGINE_DEPLOYMENT_REPORT.md). |
 
-The successful upstream run at the evidence commit reported 133 backend tests
-passed and 6 skipped; the engine workflow reported 46 tests passed, then 13
-real-library acceptance cases passed with no skips, and one real-backend UI
-test passed. These are synthetic software checks, not field validation.
+The successful PR run reported 135 backend tests passed and 6 skipped; the
+engine workflow reported 46 tests passed, 13 real-library acceptance cases
+passed with no skips, and one real-backend engine UI test passed. PWA browser
+E2E reported 2 passed, UI smoke reported 43/43, and Flutter/PWA and Android
+build workflows passed. These are software checks, not field validation.
 
 ## Highest-priority remaining work
 
-1. Run all checks against the complete feature branch after integration; the
-   baseline Actions results do not cover local edits.
+1. Keep all required checks green on the final PR commit and before merge;
+   the current code commit passed, and reports-only follow-ups require the
+   same check review.
 2. Audit and add `pip-audit` coverage for optional engine dependencies.
 3. Validate offline persistence across actual device restart, not only page
    reload/browser contexts; verify field GPS timestamps and accuracy on

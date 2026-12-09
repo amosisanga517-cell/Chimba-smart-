@@ -40,12 +40,17 @@ authorization, migration, persistence and engine preparation cases.
 GitHub Actions also includes PWA offline/reload, attachment retry and
 real-backend engine-result browser paths.
 
-The previous upstream CI run recorded 133 backend tests passed and 6 skipped.
-The current local Python 3.12 run recorded 133 passed and 8 skipped. A Linux
-browser smoke attempt could not launch locally because
-`libatk-1.0.so.0` was not installed; Flutter SDK was not available locally.
-Current changes must be re-run by feature-branch CI before treating the test
-evidence as current.
+The implementation PR CI run recorded 135 backend tests passed and 6 skipped;
+the six skips are optional engine tests because those libraries run in the
+separate engine workflow. That workflow ran 46 tests and 13 real-library
+acceptance cases with no skips, plus one real-backend engine UI E2E. PWA UI
+smoke passed 43/43 and PWA offline/sync E2E passed 2/2. Flutter/PWA and
+Android workflows passed. The local Python 3.12 run recorded 133 passed and
+8 skipped because local Redis/PostGIS and optional engine packages were not
+configured. Local browser smoke could not launch because
+`libatk-1.0.so.0` was unavailable; local Flutter was unavailable, but both
+were exercised successfully by PR CI. No test failures were observed in the
+local or PR checks.
 
 ## Known gaps
 

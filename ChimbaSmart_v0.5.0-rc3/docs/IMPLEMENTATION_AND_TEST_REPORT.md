@@ -66,9 +66,10 @@
 | `pygimli` | VERIFIED | Actual-library forward and measured-data-shaped inversion with PWA section; no real survey. |
 | `pygslib` | BLOCKED | Supported reproducible native runtime not available; no adapter execution. |
 
-These statuses describe software-operational evidence from the upstream CI
-baseline. The full feature branch must pass CI before these claims apply to
-the combined changes. **No engine has real-world scientific validation.**
+These statuses describe software-operational evidence from PR #1 commit
+`440de71c5aebbd1b0f7aa77fcad1c689728c1e74`: actual-library engine acceptance
+and PWA engine UI checks passed. **No engine has real-world scientific
+validation.**
 
 ## Input integration and output display summary
 
@@ -92,21 +93,20 @@ the combined changes. **No engine has real-world scientific validation.**
 
 | Check | Evidence / result |
 |---|---|
-| Upstream backend/PostGIS/Redis | On baseline `5e2adb8`: 133 passed, 6 skipped. |
-| Upstream PWA UI smoke | On baseline: 43/43 UI checks passed. |
-| Upstream PWA browser E2E | On baseline: 2 passed, including offline/sync scenarios. |
-| Upstream scientific engine suite | On baseline: 46 tests passed; actual-library acceptance 13 passed, 0 failed, 0 skipped; 1 real-backend engine UI test passed. |
-| Upstream Flutter/PWA and Android workflows | Completed successfully on baseline; Flutter web analysis/tests/build and Android testing artifacts ran. Release artifact build/publish was skipped by release conditions. |
-| Current local backend suite | Python 3.12: 133 passed, 8 skipped, 3 dependency deprecation warnings. Skips are Redis/PostGIS services and optional GemPy/LoopStructural/pyGIMLi packages unavailable locally. |
+| PR backend/PostGIS/Redis | Run 48339524317: 135 passed, 6 skipped, 6 warnings. Redis and PostGIS integration services were available; six optional-engine tests are separately covered by Engine CI. |
+| PR PWA UI smoke and offline E2E | Backend run 48339524317: 43/43 UI checks; PWA E2E 2 passed, including GPS accuracy/timestamp persistence and offline attachment retry assertions. |
+| PR scientific engine suite | Run 48339524376: 46 tests passed; actual-library acceptance 13 passed, 0 failed, 0 skipped; one real-backend engine UI test passed. |
+| PR Flutter/PWA | Run 48339524204: Flutter analyze, tests, and web build passed. |
+| PR Android build | Run 48339524347: Flutter Android debug build and Capacitor debug/testing-signed APK/AAB builds and artifact checks passed. These are CI test artifacts, not a production release. |
+| Local backend suite | Python 3.12: 133 passed, 8 skipped, 3 dependency deprecation warnings. Skips are explicit for unavailable local Redis/PostGIS services and optional GemPy/LoopStructural/pyGIMLi libraries. |
 | Current local Python static check | `ruff check --select F821,F822,F823` across app, migrations and tests passed. |
 | Full Ruff baseline | 846 findings; 46 Python files would be reformatted. This pre-existing broad baseline is not hidden or rewritten. |
-| Local browser execution | Not run successfully: Chromium could not launch because `libatk-1.0.so.0` was unavailable. CI browser execution on the implementation PR is required. |
-| Local Flutter/Dart | Not run: Flutter SDK was unavailable in the environment. |
+| Local browser execution | Not run successfully: Chromium could not launch because `libatk-1.0.so.0` was unavailable; the PR browser jobs passed in GitHub Actions. |
+| Local Flutter/Dart | Not run: Flutter SDK was unavailable locally; Flutter/PWA and Android PR workflows passed in GitHub Actions. |
 | Real field/scientific validation | Not performed. See [scientific validation plan](./SCIENTIFIC_VALIDATION_PLAN.md). |
 
-The upstream CI evidence predates the local changes and must not be reported
-as a pass for this branch. Record fresh branch Actions results here after the
-PR runs.
+No failures were observed in the local backend run or PR Actions workflows.
+No real-device restart test or real geological field validation was performed.
 
 ## Remaining issues and infrastructure
 
@@ -123,6 +123,8 @@ PR runs.
 
 ## PR and release status
 
-At baseline there were no prior PRs. This implementation is intended for a
-feature branch and review PR; do not merge without approval. No production
-release or signed production artifact has been published.
+No prior PRs existed at baseline. The implementation is open as
+[PR #1](https://github.com/amosisanga517-cell/Chimba-smart-/pull/1) and all
+required PR checks passed. It remains unreviewed/unmerged and must not be
+merged without approval. No production release or signed production artifact
+has been published.
