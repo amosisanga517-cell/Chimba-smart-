@@ -39,6 +39,8 @@
 
 - Local backend: 139 passed, 8 skipped.
 - Fresh SQLite migration: pass; Alembic metadata check: pass.
+- Isolated PostGIS 16-3.4 migration test: pass, including organization and
+  correction tables.
 - Ruff undefined-name: pass.
 - Node syntax and diff whitespace: pass.
 - PWA/Flutter/Android real CI: pass on the implementation PR at commit
