@@ -15,12 +15,13 @@ results predate the local integration changes and do not validate them.
 ## Implementation PR
 
 The implementation is in [PR #1](https://github.com/amosisanga517-cell/Chimba-smart-/pull/1),
-from `feature/phase-11-13-engine-audit` to `main`, head
-`440de71c5aebbd1b0f7aa77fcad1c689728c1e74`. It is **OPEN** and unmerged.
-Backend, engine, Flutter/PWA, and Android checks all passed on that commit.
-No review decision or review comments were present at report time; approval
-is still required before merge. No release or production artifact publication
-is authorized by this report.
+from `feature/phase-11-13-engine-audit` to `main`. The application/workflow
+source commit `440de71c5aebbd1b0f7aa77fcad1c689728c1e74` passed backend,
+engine, Flutter/PWA, and Android checks; a follow-up commit updates report
+evidence only. The PR is **OPEN** and unmerged. No review decision or review
+comments were present at report time; approval is still required before
+merge. No release or production artifact publication is authorized by this
+report.
 
 ## Review checklist
 

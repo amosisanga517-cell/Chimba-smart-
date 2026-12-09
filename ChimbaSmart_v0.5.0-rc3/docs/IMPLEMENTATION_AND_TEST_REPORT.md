@@ -69,7 +69,8 @@
 These statuses describe software-operational evidence from PR #1 commit
 `440de71c5aebbd1b0f7aa77fcad1c689728c1e74`: actual-library engine acceptance
 and PWA engine UI checks passed. **No engine has real-world scientific
-validation.**
+validation. A later report-only commit records these results and does not
+change the tested application/workflow source.
 
 ## Input integration and output display summary
 
