@@ -181,6 +181,31 @@ def test_engine_readiness_reports_every_engine_and_its_gaps(ctx, client):
     assert client.get(f'/projects/{p}/engine-readiness').status_code in (401, 403)
 
 
+def test_ert_readiness_rejects_missing_electrode_elevation(ctx, client):
+    h, p = ctx
+    records = [rec(p, 'ert_survey', {
+        'survey_id': 'ERT-READYNESS', 'method': 'ERT', 'array_type': 'Wenner',
+        'electrode_spacing_m': 5, 'datum': 'MSL',
+    })]
+    for index in range(4):
+        records.append(rec(p, 'ert_electrode', {
+            'survey_id': 'ERT-READYNESS', 'electrode_index': index,
+            'easting': 100 + 5 * index, 'northing': 200,
+            'elevation_m': None if index == 2 else 500, 'quality': 'good',
+        }))
+    records.append(rec(p, 'ert_measurement', {
+        'survey_id': 'ERT-READYNESS', 'sequence': 1,
+        'a_index': 0, 'b_index': 1, 'm_index': 2, 'n_index': 3,
+        'apparent_resistivity_ohm_m': 100, 'quality': 'good',
+    }))
+    assert set(st(push(client, h, *records))) == {'accepted'}
+
+    readiness = client.get(f'/projects/{p}/engine-readiness', headers=h)
+    pygimli = next(row for row in readiness.json() if row['engine'] == 'pygimli')
+    assert pygimli['ready'] is False
+    assert any('elevation' in problem.lower() for problem in pygimli['problems'])
+
+
 def test_orientations_are_projected_for_the_models(ctx, client):
     from app import dataset
     from app.db import SessionLocal

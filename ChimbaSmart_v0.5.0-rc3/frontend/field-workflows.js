@@ -575,11 +575,17 @@ function renderJobResult(job){
 
 async function loadRecentJobs(){
   const box=$('#recentJobs');
-  if(!box||!S.pid||!S.tok||!navigator.onLine)return;
+  if(!box||!S.pid)return;
+  if(!navigator.onLine||!S.tok){
+    box.innerHTML='<p class="note">Muunganisho unahitajika kupakia kazi zilizohifadhiwa kwenye seva.</p>';
+    return;
+  }
   try{
     const jobs=await(await api(`/projects/${encodeURIComponent(S.pid)}/jobs?limit=6`)).json();
     box.innerHTML=jobs.length?jobs.map(j=>`<button class="sample-card" data-job="${esc(j.id)}"><b>${esc(j.engine)}</b><span>${esc(j.status)} · ${esc(String(j.created_at||'').slice(0,16).replace('T',' '))}</span><span class="status">${esc(j.error||'')}</span></button>`).join(''):'<p class="note">Hakuna kazi bado.</p>';
-  }catch(error){/* offline or no permission: keep previous list */}
+  }catch(error){
+    box.innerHTML=`<p class="msg">Kazi zilizohifadhiwa hazikuweza kupakiwa: ${esc(error.message)}</p>`;
+  }
 }
 
 async function runAnalysis(){
@@ -744,7 +750,7 @@ document.addEventListener('chimba-ready',async()=>{
       if(!hole||!collarPosition)throw new Error('Weka namba ya shimo na chukua GPS ya collar.');
       if(!Number.isFinite(depth)||depth<=0||depth>3000)throw new Error('Urefu wa shimo uwe kati ya 0 na 3000 m.');
       if(!Number.isFinite(elevation))throw new Error('Weka elevation ya collar (m AMSL); altitude ya simu inaweza isiwe sahihi.');
-      await queueDrillholeRecord('collar',{hole_id:hole,kind:'hole',lat:collarPosition.latitude,lon:collarPosition.longitude,elevation_m:elevation,depth_m:depth,gps_accuracy_m:collarPosition.accuracy,elevation_source:$('#collarElevationSource').value,crs:'EPSG:4326'});
+      await queueDrillholeRecord('collar',{hole_id:hole,kind:'hole',lat:collarPosition.latitude,lon:collarPosition.longitude,elevation_m:elevation,depth_m:depth,gps_accuracy_m:collarPosition.accuracy,gps_timestamp_utc:new Date(collarPosition.timestamp).toISOString(),elevation_source:$('#collarElevationSource').value,crs:'EPSG:4326'});
       $('#surveyHole').value=hole;$('#intervalHole').value=hole;
     }catch(error){$('#drillholeMessage').textContent=error.message}
   });

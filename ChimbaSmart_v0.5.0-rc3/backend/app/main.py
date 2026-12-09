@@ -982,16 +982,56 @@ def engine_readiness(pid:str,user:User=Depends(current_user),db:Session=Depends(
                     local['_loop_constraints']=constraints; local['_loop_extent']=bounds
                 except ValueError as exc: problems.append(str(exc))
         if name=='pygimli':
-            local['_geophysics_electrodes']=[
-                [float(r['easting']),float(r['northing']),float(r.get('elevation_m') or 0)]
-                for r in ds.get('ert_electrodes',[])
-            ]
-            local['_geophysics_measurements']=[
-                {'a':r['a_index'],'b':r['b_index'],'m':r['m_index'],'n':r['n_index']}
-                for r in ds.get('ert_measurements',[])
-                if all(r.get(k) is not None for k in ('a_index','b_index','m_index','n_index'))
-            ]
-        if not problems:
+            local['_ert_analysis_type']='inversion'
+            project_metadata=ds.get('project_metadata') or {}
+            for key,label in (('projected_crs','project projected CRS'),('coordinate_units','project coordinate units'),
+                              ('elevation_datum','project elevation datum')):
+                value=project_metadata.get(key)
+                if (not value or value=='unknown'
+                        or key=='projected_crs' and value in ('auto','arc1960')
+                        or key=='coordinate_units' and value!='metres'):
+                    problems.append(f'ERT inversion requires an explicit {label}')
+            surveys=ds.get('geophysical_surveys',[])
+            survey_problems=[]
+            ready_surveys=[]
+            for survey in surveys:
+                survey_id=str(survey.get('survey_id','')).upper()
+                survey_electrodes=sorted(
+                    (row for row in ds.get('ert_electrodes',[]) if str(row.get('survey_id','')).upper()==survey_id),
+                    key=lambda row:row['electrode_index'])
+                survey_measurements=[
+                    row for row in ds.get('ert_measurements',[])
+                    if str(row.get('survey_id','')).upper()==survey_id
+                ]
+                candidate=dict(local)
+                candidate['ert_survey_metadata']={
+                    'array_type':survey.get('array_type'),
+                    'electrode_spacing_m':survey.get('electrode_spacing_m'),
+                    'datum':survey.get('datum'),
+                }
+                candidate['_geophysics_electrodes']=[
+                    [row['easting'],row['northing'],row.get('elevation_m')] for row in survey_electrodes
+                ]
+                candidate['_ert_electrode_qualities']=[row.get('quality','unknown') for row in survey_electrodes]
+                candidate['_geophysics_measurements']=[{
+                    'a':row.get('a_index'),'b':row.get('b_index'),'m':row.get('m_index'),'n':row.get('n_index'),
+                    'rhoa':row.get('apparent_resistivity_ohm_m'),'quality':row.get('quality','unknown'),
+                } for row in survey_measurements]
+                candidate_problems=e.validate(candidate)
+                if any(row.get('elevation_m') is None for row in survey_electrodes):
+                    candidate_problems.append('ERT inversion requires a recorded elevation for every electrode')
+                if candidate_problems:
+                    survey_problems.append(f'{survey_id}: {"; ".join(candidate_problems)}')
+                else:
+                    ready_surveys.append(survey_id)
+            if surveys and not ready_surveys:
+                problems.append('No saved ERT survey is ready for measured-data inversion')
+                problems.extend(survey_problems)
+            elif not surveys:
+                local['_geophysics_electrodes']=[]
+                local['_geophysics_measurements']=[]
+                problems.extend(e.validate(local))
+        if name!='pygimli' and not problems:
             try: problems.extend(e.validate(local))
             except Exception as exc: problems.append(f'Uthibitishaji umeshindwa: {exc}')
         if not e.adapter_ready: problems.append('Adapter ya engine hii haijaandikwa / haipatikani')

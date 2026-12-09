@@ -22,44 +22,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  backend-ci:
+    uses: ./.github/workflows/backend-ci.yml
+
+  engine-ci:
+    uses: ./.github/workflows/engine-ci.yml
+
+  web-build:
+    uses: ./.github/workflows/web-build.yml
+
+  android-build:
+    uses: ./.github/workflows/android-build.yml
+
   gates:
+    needs: [backend-ci, engine-ci, web-build, android-build]
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgis/postgis:16-3.4
-        env:
-          POSTGRES_DB: chimbasmart_test
-          POSTGRES_USER: chimba
-          POSTGRES_PASSWORD: test-only-password
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U chimba -d chimbasmart_test"
-          --health-interval 5s --health-timeout 5s --health-retries 20
-      redis:
-        image: redis:7-alpine
-        ports: ["6379:6379"]
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 5s --health-timeout 5s --health-retries 20
-    env:
-      TEST_POSTGRES_URL: postgresql+psycopg://chimba:test-only-password@localhost:5432/chimbasmart_test
-      REDIS_URL: redis://localhost:6379/0
-      JWT_SECRET: release-test-only-secret-not-production-123456
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: npm
           cache-dependency-path: ChimbaSmart_v0.5.0-rc3/mobile/capacitor/package-lock.json
-      - name: Backend release gates
-        run: |
-          python -m pip install -r ChimbaSmart_v0.5.0-rc3/backend/requirements.txt
-          python -m compileall -q ChimbaSmart_v0.5.0-rc3/backend/app ChimbaSmart_v0.5.0-rc3/backend/migrations ChimbaSmart_v0.5.0-rc3/backend/tests
-          (cd ChimbaSmart_v0.5.0-rc3/backend && python -m pytest -q)
       - name: Capacitor packaging gate
         working-directory: ChimbaSmart_v0.5.0-rc3/mobile/capacitor
         run: |
@@ -76,7 +60,7 @@ jobs:
           }
 
   build-and-publish:
-    needs: gates
+    needs: [gates, backend-ci, engine-ci, web-build, android-build]
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) || inputs.publish_release == true
     runs-on: ubuntu-latest
     permissions:

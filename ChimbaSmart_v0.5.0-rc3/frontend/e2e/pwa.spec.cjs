@@ -209,12 +209,40 @@ test('PWA field capture, offline recovery, QA, jobs, refresh, conflicts and seco
   await expect(page.locator('[data-sample="PWA-03"]')).toBeVisible();
 
   await goHome(page);
+  await page.route('**/attachments', route => route.fulfill({
+    status: 413,
+    contentType: 'application/json',
+    body: JSON.stringify({ detail: 'Picha ya jaribio imezidi ukubwa unaoruhusiwa.' }),
+  }));
   await context.setOffline(false);
+  await expect(page.locator('#rejectedList')).toContainText('Picha ya jaribio imezidi ukubwa unaoruhusiwa.', { timeout: 20_000 });
+  const retainedPhotoCount = await page.evaluate(async () => {
+    const database = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('chimbasmart-offline-v1');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const photos = await new Promise((resolve, reject) => {
+      const request = database.transaction('photos').objectStore('photos').getAll();
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    database.close();
+    return photos.filter(photo => photo.sample_id === 'PWA-02' && photo.blob?.size > 0).length;
+  });
+  expect(retainedPhotoCount).toBe(1);
+  await page.unroute('**/attachments');
   await page.locator('#retrySync').click();
   await expect.poll(async () => (await serverSamples(page)).some(sample => sample.sample_id === 'PWA-03'), { timeout: 30_000 }).toBe(true);
   await addLaterAssay(page, 'PWA-02', 2.0);
   await addLaterAssay(page, 'PWA-03', 3.0);
   const drillholeRecords=await serverRecords(page);
+  const fieldSampleRecord=drillholeRecords.find(record=>record.record_type==='sample'&&record.payload.sample_id==='PWA-BASE');
+  expect(fieldSampleRecord.payload.gps_accuracy_m).toBe(4);
+  expect(Date.parse(fieldSampleRecord.payload.gps_timestamp_utc)).toBeGreaterThan(0);
+  const collarRecord=drillholeRecords.find(record=>record.record_type==='collar');
+  expect(collarRecord.payload.gps_accuracy_m).toBe(4);
+  expect(Date.parse(collarRecord.payload.gps_timestamp_utc)).toBeGreaterThan(0);
   expect(drillholeRecords.filter(record=>record.record_type==='collar')).toHaveLength(6);
   expect(drillholeRecords.filter(record=>record.record_type==='survey')).toHaveLength(12);
   expect(drillholeRecords.filter(record=>record.record_type==='interval')).toHaveLength(12);
