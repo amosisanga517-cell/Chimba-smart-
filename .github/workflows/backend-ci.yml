@@ -21,13 +21,14 @@ on:
       - "ChimbaSmart_v0.5.0-rc3/docker-compose.yml"
       - "ChimbaSmart_v0.5.0-rc3/deploy/**"
       - ".github/workflows/backend-ci.yml"
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: backend-ci-${{ github.ref }}
+  group: backend-ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -62,6 +63,17 @@ jobs:
       JWT_SECRET: test-only-secret-not-for-production-123456789
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Changed-line whitespace check
+        env:
+          DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -n "${DIFF_BASE:-}" ] && ! printf '%s' "$DIFF_BASE" | grep -Eq '^0+$'; then
+            git diff --check "$DIFF_BASE" "$GITHUB_SHA"
+          else
+            git diff --check "$GITHUB_SHA^" "$GITHUB_SHA"
+          fi
       - name: Repository virtual-environment hygiene
         run: |
           if git ls-files | grep -E '(^|/)\.venv[^/]*/'; then
@@ -78,9 +90,11 @@ jobs:
       - name: Install backend dependencies and audit tool
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r ChimbaSmart_v0.5.0-rc3/backend/requirements.txt pip-audit
+          python -m pip install -r ChimbaSmart_v0.5.0-rc3/backend/requirements.txt pip-audit ruff==0.14.13
       - name: Python syntax
         run: python -m compileall -q ChimbaSmart_v0.5.0-rc3/backend/app ChimbaSmart_v0.5.0-rc3/backend/migrations ChimbaSmart_v0.5.0-rc3/backend/tests
+      - name: Python undefined-name static analysis
+        run: python -m ruff check --select F821,F822,F823 ChimbaSmart_v0.5.0-rc3/backend/app ChimbaSmart_v0.5.0-rc3/backend/migrations ChimbaSmart_v0.5.0-rc3/backend/tests
       - name: Backend, Redis and PostGIS integration tests
         working-directory: ChimbaSmart_v0.5.0-rc3/backend
         run: python -m pytest -q

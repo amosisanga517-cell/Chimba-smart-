@@ -64,3 +64,5 @@ The PWA can capture collars, survey stations, downhole assay intervals and litho
 Trend, IDW, kriging and other outputs are exploratory; they are not JORC/NI 43-101 estimates, mineral resources or reserves. See [docs/SCIENCE_POLICIES.md](docs/SCIENCE_POLICIES.md) for initial pilot policies and geologist-review requirements.
 
 No license has been selected for the project. The repository-level `LICENSE.md` explicitly records that no project-level license grant is currently made. See [docs/OWNER_ACTIONS.md](docs/OWNER_ACTIONS.md) and [docs/THIRD_PARTY_LICENSE_AUDIT.md](docs/THIRD_PARTY_LICENSE_AUDIT.md); the owner and legal counsel must decide the project license and include required third-party notices before distribution.
+
+Real-field validation has not been completed. The required datasets, independent checks, expert sign-off, and offline-device acceptance evidence are listed in [docs/FIELD_VALIDATION_PLAN.md](docs/FIELD_VALIDATION_PLAN.md).

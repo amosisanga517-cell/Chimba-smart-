@@ -45,6 +45,7 @@ class _FieldCaptureScreenState extends State<FieldCaptureScreen> {
   double? _lat;
   double? _lon;
   double? _accuracy;
+  String? _gpsTimestampUtc;
   bool _saving = false;
   XFile? _photo;
 
@@ -57,6 +58,7 @@ class _FieldCaptureScreenState extends State<FieldCaptureScreen> {
         _lat = position?.latitude;
         _lon = position?.longitude;
         _accuracy = position?.accuracy;
+        _gpsTimestampUtc = position?.timestamp.toUtc().toIso8601String();
       });
 
       if (position == null) {
@@ -120,6 +122,7 @@ class _FieldCaptureScreenState extends State<FieldCaptureScreen> {
             'lat': _lat,
       'lon': _lon,
 'gps_accuracy_m': _accuracy,
+'gps_timestamp_utc': _gpsTimestampUtc,
       'captured_at': DateTime.now().toUtc().toIso8601String(),
     };
 

@@ -11,13 +11,14 @@ on:
       - "ChimbaSmart_v0.5.0-rc3/mobile/**"
       - "ChimbaSmart_v0.5.0-rc3/frontend/**"
       - ".github/workflows/android-build.yml"
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: android-build-${{ github.ref }}
+  group: android-build-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

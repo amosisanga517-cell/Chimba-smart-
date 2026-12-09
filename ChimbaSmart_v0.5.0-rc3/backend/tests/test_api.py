@@ -74,6 +74,20 @@ def test_jobs(ctx,client):
     assert failed['status']=='failed' and failed['validation_report']['valid'] is False
     assert client.post('/jobs',json={'project_id':p,'engine':'nope'},headers=h).status_code==400
 
+def test_job_results_inputs_and_reports_are_project_member_only(ctx,client):
+    h,p=ctx; _fill(client,h,p)
+    job=client.post('/jobs',json={'project_id':p,'engine':'trend2d'},headers=h).json()
+    paths=[
+        f"/jobs/{job['id']}",
+        f"/jobs/{job['id']}/result.json",
+        f"/jobs/{job['id']}/input.json",
+        f"/jobs/{job['id']}/report.pdf",
+    ]
+    outsider=hdr(client,mkuser())
+    for path in paths:
+        assert client.get(path,headers=outsider).status_code==403
+        assert client.get(path).status_code==401
+
 
 def test_surface_sample_is_separate_and_assay_can_arrive_later(ctx,client):
     h,p=ctx
