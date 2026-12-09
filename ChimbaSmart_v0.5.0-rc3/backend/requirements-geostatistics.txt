@@ -1,0 +1,2 @@
+-r requirements.txt
+PyKrige==1.7.3

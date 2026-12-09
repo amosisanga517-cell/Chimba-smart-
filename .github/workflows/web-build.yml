@@ -1,0 +1,53 @@
+name: Flutter web and PWA checks
+
+on:
+  push:
+    paths:
+      - "ChimbaSmart_v0.5.0-rc3/mobile/**"
+      - "ChimbaSmart_v0.5.0-rc3/frontend/**"
+      - ".github/workflows/web-build.yml"
+  pull_request:
+    paths:
+      - "ChimbaSmart_v0.5.0-rc3/mobile/**"
+      - "ChimbaSmart_v0.5.0-rc3/frontend/**"
+      - ".github/workflows/web-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: "3.38.5"
+          channel: stable
+      - name: PWA JavaScript syntax
+        run: |
+          node --check ChimbaSmart_v0.5.0-rc3/frontend/app.js
+          node --check ChimbaSmart_v0.5.0-rc3/frontend/field-workflows.js
+          node --check ChimbaSmart_v0.5.0-rc3/frontend/sw.js
+      - name: Build Flutter web
+        working-directory: ChimbaSmart_v0.5.0-rc3/mobile
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+          flutter build web --release
+          test -s build/web/index.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chimbasmart-web-${{ github.run_number }}
+          path: ChimbaSmart_v0.5.0-rc3/mobile/build/web/
+          retention-days: 7
+          if-no-files-found: error
