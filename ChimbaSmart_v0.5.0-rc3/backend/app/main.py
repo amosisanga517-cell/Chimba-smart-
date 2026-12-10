@@ -946,13 +946,30 @@ def reject_geological_correction(pid:str,correction_id:str,request:Request,user:
 @app.get('/engines')
 def engines(user:User=Depends(current_user)):
     return [{'name':e.name,'version':e.version,'requires':e.requires,'library_installed':e.library_installed,'adapter_ready':e.adapter_ready,'warnings':e.warnings} for e in ENGINES.values()]
-def run_job(job_id):
+def run_job(job_id, worker_id: str|None=None):
     db=SessionLocal(); j=db.get(Job,job_id)
     try:
         if j is None:
             db.close()
             return {'job_id':job_id,'status':'missing'}
-        claimed=db.execute(update(Job).where(Job.id==job_id,Job.status=='queued').values(status='running',started_at=utcnow()))
+        if j.status in ('done','rejected','failed','cancelled'):
+            db.close()
+            return {'job_id':job_id,'status':j.status,'idempotent':True}
+        if j.status=='running':
+            lease_expired=bool(j.lease_expires_at and utc_aware(j.lease_expires_at)<=datetime.now(timezone.utc))
+            started=utc_aware(j.started_at or j.created_at)
+            stale_by_duration=bool(started and datetime.now(timezone.utc)-started>timedelta(minutes=config.JOB_STALE_MINUTES))
+            if not lease_expired and not stale_by_duration:
+                db.close()
+                return {'job_id':job_id,'status':'running','idempotent':True}
+            j.status='queued'; j.lease_expires_at=None; db.commit()
+        claimed=db.execute(update(Job).where(Job.id==job_id,Job.status=='queued').values(
+            status='running',
+            started_at=utcnow(),
+            worker_id=worker_id,
+            execution_attempt=Job.execution_attempt+1,
+            lease_expires_at=utcnow()+timedelta(minutes=config.JOB_LEASE_MINUTES),
+        ))
         db.commit()
         if claimed.rowcount!=1:
             j=db.get(Job,job_id)
@@ -1089,7 +1106,7 @@ def run_job(job_id):
             'engine':j.engine,'engine_version':j.engine_version,
             'input_hash':j.input_hash,'error':j.error,
         },ensure_ascii=False)
-    j.finished_at=utcnow(); db.commit()
+    j.finished_at=utcnow(); j.lease_expires_at=None; db.commit()
     final_status=j.status
     db.close()
     return {'job_id':job_id,'status':final_status}
@@ -1227,8 +1244,10 @@ def expire_stale_job(db,j):
     """A worker that crashed or was killed leaves a job 'running' forever; fail it so the user can retry."""
     if j.status in ('queued','running'):
         started=utc_aware(j.started_at or j.created_at)
-        if started and datetime.now(timezone.utc)-started>timedelta(minutes=config.JOB_STALE_MINUTES):
-            j.status='failed'; j.error='Kazi imekwama (worker haikujibu ndani ya muda); jaribu tena.'; j.finished_at=utcnow(); db.commit()
+        lease_expired=bool(j.lease_expires_at and utc_aware(j.lease_expires_at)<=datetime.now(timezone.utc))
+        stale_by_duration=bool(started and datetime.now(timezone.utc)-started>timedelta(minutes=config.JOB_STALE_MINUTES))
+        if lease_expired or stale_by_duration:
+            j.status='failed'; j.error='Kazi imekwama (worker haikujibu ndani ya muda); jaribu tena.'; j.finished_at=utcnow(); j.lease_expires_at=None; db.commit()
 @app.get('/jobs/{jid}')
 def get_job(jid:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
     j=db.get(Job,jid)
@@ -1254,6 +1273,7 @@ def get_job(jid:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
     return {'id':j.id,'engine':j.engine,'engine_version':j.engine_version,'status':status,'raw_status':raw_status,
         'project_context':{'project_id':j.project_id,'project_name':project.name,'mine_site_name':project.mine_site_name,'projected_crs':project.projected_crs,'elevation_datum':project.elevation_datum},
         'input_hash':j.input_hash,'input_dataset_reference':input_reference,'params':json.loads(j.params_json),
+        'execution_metadata':{'attempt':j.execution_attempt,'worker_id':j.worker_id,'lease_expires_at':j.lease_expires_at},
         'validation_report':validation_report,'execution_ms':execution_ms,'output_metadata':output_metadata,
         'result_reference':output_metadata['result_reference'],'reproducibility':{'engine':j.engine,'engine_version':j.engine_version,'input_hash':j.input_hash,'params':json.loads(j.params_json)},
         'result':json.loads(j.result_json) if j.result_json else None,'warnings':json.loads(j.warnings_json or '[]'),'error':j.error,'review_state':j.review_state,
@@ -1325,6 +1345,7 @@ def list_jobs(pid:str,limit:int=20,user:User=Depends(current_user),db:Session=De
     return [{'id':j.id,'engine':j.engine,
              'status':{'done':'succeeded','rejected':'failed'}.get(j.status,j.status),
              'raw_status':j.status,'input_hash':j.input_hash,'error':j.error,
+             'execution_attempt':j.execution_attempt,'worker_id':j.worker_id,'lease_expires_at':j.lease_expires_at,
              'created_at':j.created_at,'finished_at':j.finished_at,'review_state':j.review_state} for j in rows]
 _F=os.getenv('FRONTEND_DIR') or next((p for p in (os.path.join(os.path.dirname(__file__),'..','..','frontend'),'frontend') if os.path.isdir(p)),None)
 if _F: app.mount('/',StaticFiles(directory=_F,html=True))

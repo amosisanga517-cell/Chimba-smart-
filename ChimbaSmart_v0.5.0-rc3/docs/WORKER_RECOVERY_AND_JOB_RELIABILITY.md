@@ -16,5 +16,14 @@ and can be failed. Job idempotency deduplicates identical in-flight requests.
 
 ## Status
 
-PARTIALLY VERIFIED. GitHub Engine CI has worker/heartbeat evidence, but Redis
-kill and worker crash fault injection remain NOT VERIFIED.
+PARTIALLY VERIFIED. Implemented and tested:
+
+- Persistent execution attempt, worker identity and lease-expiration columns.
+- Duplicate execution cannot overwrite a completed result.
+- Expired running leases can be reclaimed once.
+- Stale queued/running jobs fail when neither lease nor completion is valid.
+- Worker entry point records hostname/PID identity.
+
+GitHub Engine CI has worker/heartbeat evidence, but Redis kill, worker crash,
+memory exhaustion, dead-letter and real retry fault injection remain NOT
+VERIFIED.
