@@ -47,6 +47,14 @@
     "merge": "NOT_AUTHORIZED",
     "ci": "PASS"
   },
+  "pull_request_3": {
+    "url": "https://github.com/amosisanga517-cell/Chimba-smart-/pull/3",
+    "head": "a648154",
+    "state": "OPEN",
+    "merge": "NOT_AUTHORIZED",
+    "ci": "PASS",
+    "verification": "worker lease/idempotency implementation"
+  },
   "field_validation": "NOT_PERFORMED",
   "scientific_validation": "NOT_VERIFIED",
   "failures": [],
