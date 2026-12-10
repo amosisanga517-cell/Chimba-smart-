@@ -120,6 +120,25 @@ class GeologicalCorrectionIn(BaseModel):
     record_uuid:str=Field(min_length=36,max_length=36)
     payload:dict[str,Any]
     reason:str=Field(min_length=10,max_length=2000)
+
+class CustodyEventIn(BaseModel):
+    sample_id:str=Field(min_length=1,max_length=80)
+    batch_id:str|None=Field(None,min_length=1,max_length=100)
+    event_type:Literal[
+        'created','collected','numbered','bagged','sealed','dispatch_prepared',
+        'dispatch_approved','courier_handover','laboratory_receipt',
+        'laboratory_accepted','laboratory_rejected','preparation','analysis',
+        'certificate_received','certificate_validated','certificate_rejected'
+    ]
+    from_party:str|None=Field(None,max_length=160)
+    to_party:str|None=Field(None,max_length=160)
+    transfer_method:str|None=Field(None,max_length=80)
+    seal_number:str|None=Field(None,max_length=100)
+    condition:Literal['good','damaged','contaminated','sealed','open','unknown']='unknown'
+    location:str|None=Field(None,max_length=200)
+    occurred_at_utc:datetime
+    signature_evidence:str|None=Field(None,max_length=500)
+    discrepancy_notes:str|None=Field(None,max_length=2000)
 class QAWaiverIn(BaseModel):
     batch_id:str|None=Field(None,min_length=1,max_length=100)
     reason:str=Field(min_length=10,max_length=2000)

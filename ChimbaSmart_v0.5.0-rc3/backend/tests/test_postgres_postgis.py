@@ -16,7 +16,7 @@ def test_postgres_postgis_migrations():
     engine=create_engine(url)
     try:
         insp=inspect(engine)
-        for table in ("users","organizations","projects","samples","assays","attachments","records","geological_record_corrections"):
+        for table in ("users","organizations","projects","samples","assays","attachments","records","geological_record_corrections","import_manifests","sample_custody_events"):
             assert table in insp.get_table_names()
         cols={c["name"] for c in insp.get_columns("samples")}
         assert "geom" in cols

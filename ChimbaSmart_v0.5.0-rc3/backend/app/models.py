@@ -154,6 +154,51 @@ class Attachment(Base):
     uploaded_by:Mapped[str]=S(); created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=utcnow)
 
 
+class ImportManifest(Base):
+    __tablename__='import_manifests'
+    __table_args__=(UniqueConstraint('project_id','file_sha256','record_type',name='uq_project_import_file'),Index('ix_import_project_created','project_id','created_at_utc'))
+    id:Mapped[str]=S(primary_key=True)
+    project_id:Mapped[str]=S(36,index=True)
+    record_type:Mapped[str]=S(80)
+    filename:Mapped[str]=S(255)
+    file_sha256:Mapped[str]=S(64,index=True)
+    format:Mapped[str]=S(20)
+    mapping_json:Mapped[str]=mapped_column(Text)
+    software_version:Mapped[str]=S(40)
+    importing_user_id:Mapped[str]=S(36)
+    importing_username:Mapped[str]=S(100)
+    total_rows:Mapped[int]=mapped_column(Integer,default=0,nullable=False)
+    accepted_rows:Mapped[int]=mapped_column(Integer,default=0,nullable=False)
+    rejected_rows:Mapped[int]=mapped_column(Integer,default=0,nullable=False)
+    duplicate_rows:Mapped[int]=mapped_column(Integer,default=0,nullable=False)
+    warning_count:Mapped[int]=mapped_column(Integer,default=0,nullable=False)
+    status:Mapped[str]=S(20,default='validated')
+    rejected_json:Mapped[str|None]=mapped_column(Text,nullable=True)
+    created_at_utc:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=utcnow)
+
+
+class SampleCustodyEvent(Base):
+    __tablename__='sample_custody_events'
+    __table_args__=(Index('ix_custody_project_sample','project_id','sample_id'),Index('ix_custody_project_batch','project_id','batch_id'))
+    id:Mapped[str]=S(primary_key=True)
+    project_id:Mapped[str]=S(36,index=True)
+    sample_id:Mapped[str]=S(80)
+    batch_id:Mapped[str|None]=S(100,nullable=True)
+    event_type:Mapped[str]=S(40)
+    from_party:Mapped[str|None]=S(160,nullable=True)
+    to_party:Mapped[str|None]=S(160,nullable=True)
+    transfer_method:Mapped[str|None]=S(80,nullable=True)
+    seal_number:Mapped[str|None]=S(100,nullable=True)
+    condition:Mapped[str]=S(40,default='unknown')
+    location:Mapped[str|None]=S(200,nullable=True)
+    occurred_at_utc:Mapped[datetime]=mapped_column(DateTime(timezone=True))
+    signature_evidence:Mapped[str|None]=S(500,nullable=True)
+    discrepancy_notes:Mapped[str|None]=mapped_column(Text,nullable=True)
+    actor_id:Mapped[str]=S(36)
+    actor_username:Mapped[str]=S(100)
+    created_at_utc:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=utcnow)
+
+
 class RefreshSession(Base):
     __tablename__='refresh_sessions'
     __table_args__=(Index('ix_refresh_sessions_user','user_id'),)
