@@ -20,6 +20,8 @@ def test_postgres_postgis_migrations():
             assert table in insp.get_table_names()
         cols={c["name"] for c in insp.get_columns("samples")}
         assert "geom" in cols
+        job_columns={c["name"] for c in insp.get_columns("jobs")}
+        assert {"execution_attempt","worker_id","lease_expires_at"} <= job_columns
         assert "geom" in {c["name"] for c in insp.get_columns("collars")}
         assert "geom" in {c["name"] for c in insp.get_columns("orientations")}
         with engine.connect() as conn:

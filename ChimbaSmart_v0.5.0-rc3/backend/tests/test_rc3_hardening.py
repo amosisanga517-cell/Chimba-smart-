@@ -108,6 +108,56 @@ def test_running_job_cannot_be_cancelled_as_if_execution_stopped(ctx, client):
     assert response.status_code == 409
     assert client.get(f'/jobs/{jid}', headers=h).json()['status'] == 'running'
 
+
+def test_duplicate_worker_execution_does_not_overwrite_completed_result(ctx, client):
+    from app.main import run_job
+    from app.db import SessionLocal
+    from app.models import Job
+    h, p = ctx
+    db = SessionLocal()
+    try:
+        job = Job(
+            id=str(uuid.uuid4()), project_id=p, engine='trend2d', params_json='{}',
+            requested_by='x', status='done', result_json='{"persisted":true}',
+            started_at=datetime.now(timezone.utc), finished_at=datetime.now(timezone.utc),
+        )
+        db.add(job); db.commit(); jid = job.id
+    finally:
+        db.close()
+    outcome = run_job(jid, worker_id='worker-duplicate')
+    assert outcome['status'] == 'done' and outcome['idempotent'] is True
+    result = client.get(f'/jobs/{jid}', headers=h).json()
+    assert result['status'] == 'succeeded' and result['result'] == {'persisted': True}
+
+
+def test_expired_running_lease_can_be_reclaimed(ctx, client):
+    from app.main import run_job
+    from app.db import SessionLocal
+    from app.models import Job
+    h, p = ctx
+    db = SessionLocal()
+    try:
+        job = Job(
+            id=str(uuid.uuid4()), project_id=p, engine='trend2d', params_json='{}',
+            requested_by='x', status='running',
+            started_at=datetime.now(timezone.utc) - timedelta(minutes=50),
+            lease_expires_at=datetime.now(timezone.utc) - timedelta(minutes=5),
+        )
+        db.add(job); db.commit(); jid = job.id
+    finally:
+        db.close()
+    outcome = run_job(jid, worker_id='worker-recovery')
+    assert outcome['status'] in ('succeeded', 'failed', 'rejected')
+    db = SessionLocal()
+    try:
+        recovered = db.get(Job, jid)
+        assert recovered.status in ('done', 'failed', 'rejected')
+        assert recovered.worker_id == 'worker-recovery'
+        assert recovered.execution_attempt >= 1
+        assert recovered.lease_expires_at is None
+    finally:
+        db.close()
+
 def test_oversized_request_gets_413_json_and_security_headers(client):
     r = client.post('/auth/login', content=b'x' * 10, headers={'Content-Length': str(50 * 1024 * 1024), 'Content-Type': 'application/json'})
     assert r.status_code == 413 and r.json()['detail']

@@ -26,3 +26,16 @@ def test_worker_launches_rq_console_script(monkeypatch):
     thread.start.assert_called_once_with()
     thread.join.assert_called_once_with(timeout=5)
     engine_worker.STOP.clear()
+
+
+def test_execute_job_uses_persistent_worker_identity(monkeypatch):
+    from app import worker
+
+    calls=[]
+    monkeypatch.setattr(worker, 'run_job', lambda job_id, worker_id=None: calls.append((job_id,worker_id)) or {'status':'done'})
+    monkeypatch.setattr(worker.socket, 'gethostname', lambda: 'test-host')
+    monkeypatch.setattr(worker.os, 'getpid', lambda: 4242)
+
+    result=worker.execute_job('job-1')
+    assert result['status']=='done'
+    assert calls==[('job-1','test-host:4242')]

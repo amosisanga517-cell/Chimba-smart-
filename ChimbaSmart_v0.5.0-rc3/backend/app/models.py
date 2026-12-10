@@ -109,6 +109,9 @@ class Job(Base):
     requested_by:Mapped[str]=S(); review_state:Mapped[str]=S(20,default='unreviewed')
     created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=utcnow)
     started_at:Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True); finished_at:Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
+    execution_attempt:Mapped[int]=mapped_column(Integer,default=0,server_default='0',nullable=False)
+    worker_id:Mapped[str|None]=S(160,nullable=True)
+    lease_expires_at:Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
 
 
 class Sample(Base):

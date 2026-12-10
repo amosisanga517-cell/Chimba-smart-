@@ -20,6 +20,7 @@ AUTO_CREATE_TABLES=os.getenv('AUTO_CREATE_TABLES','1' if DATABASE_URL.startswith
 LOGIN_MAX_FAILS=5; LOGIN_IP_MAX_FAILS=30; LOGIN_NAME_MAX_FAILS=20; LOGIN_WINDOW_S=900
 PASSWORD_MIN_LENGTH=12
 JOB_STALE_MINUTES=int(os.getenv('JOB_STALE_MINUTES','40'))
+JOB_LEASE_MINUTES=int(os.getenv('JOB_LEASE_MINUTES','45'))
 if ENV=='prod':
     if not os.getenv('DATABASE_URL','').strip():
         raise RuntimeError('DATABASE_URL inahitajika kwenye prod')
