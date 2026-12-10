@@ -3,12 +3,15 @@
 ## Current implementation
 
 Sample and assay records, sync provenance and attachment records exist.
-Custody transfer events, seal numbers, dispatch approvals and append-only
-sender/receiver signatures are not implemented.
+Append-only sample custody events are now implemented through migration 0018
+and project-scoped API routes. Events record batch, parties, transfer method,
+seal, condition, location, timestamp, signature evidence and discrepancies.
+Ordinary endpoints expose history but there is no update/delete route.
 
 ## Status
 
-NOT IMPLEMENTED for a complete custody workflow.
+PARTIALLY IMPLEMENTED. Dispatch/acceptance/laboratory lifecycle stages can
+be represented, but complete sample numbering/barcoding and custody UI remain.
 
 ## Required entities/events
 

@@ -392,6 +392,75 @@ def test_real_project_records_feed_qaqc_filtered_block_model_and_report(ctx,clie
     assert pdf.headers['content-type'].startswith('application/pdf')
     assert pdf.content.startswith(b'%PDF')
 
+def test_import_manifest_deduplication_and_rejected_record_report(ctx,client):
+    h,p=ctx
+    valid=b'hole_id,lat,lon,depth_m,elevation_m,elevation_source\nDDH-I1,-3.1,32.2,100,500,dgps\n'
+    response=client.post(
+        f'/projects/{p}/drillholes/csv-import',
+        headers=h,
+        data={'record_type':'collar'},
+        files={'file':('collars.csv',valid,'text/csv')},
+    )
+    assert response.status_code==200
+    manifest_id=response.json()['manifest_id'] if 'manifest_id' in response.json() else None
+    listed=client.get(f'/projects/{p}/imports',headers=h).json()
+    assert len(listed)==1
+    manifest=listed[0]
+    assert manifest['file_sha256'] and manifest['accepted_rows']==1
+    duplicate=client.post(
+        f'/projects/{p}/drillholes/csv-import',
+        headers=h,
+        data={'record_type':'collar'},
+        files={'file':('collars-again.csv',valid,'text/csv')},
+    )
+    assert duplicate.status_code==409
+    rejected=b'hole_id,lat,lon,depth_m,elevation_m\nBAD,-91,32.2,100,500\n'
+    invalid=client.post(
+        f'/projects/{p}/drillholes/csv-import',
+        headers=h,
+        data={'record_type':'collar'},
+        files={'file':('bad-collar.csv',rejected,'text/csv')},
+    )
+    assert invalid.status_code==422
+    manifests=client.get(f'/projects/{p}/imports',headers=h).json()
+    assert any(row['status']=='rejected' and row['rejected'] for row in manifests)
+
+
+def test_sample_custody_events_are_append_only(ctx,client):
+    h,p=ctx
+    sample=rec(p,'sample',{
+        'sample_id':'CUSTODY-1','sample_type':'rock_chip','lat':-3.1,'lon':32.2,
+    })
+    assert st(push(client,h,sample))==['accepted']
+    first=client.post(
+        f'/projects/{p}/samples/CUSTODY-1/custody',
+        headers=h,
+        json={
+            'sample_id':'CUSTODY-1','batch_id':'BATCH-1','event_type':'sealed',
+            'from_party':'Field crew','to_party':'Courier','transfer_method':'courier',
+            'seal_number':'SEAL-001','condition':'sealed','location':'Camp',
+            'occurred_at_utc':'2026-12-10T08:00:00Z','signature_evidence':'field-supervisor-signature-ref',
+            'discrepancy_notes':None,
+        },
+    )
+    assert first.status_code==201
+    second=client.post(
+        f'/projects/{p}/samples/CUSTODY-1/custody',
+        headers=h,
+        json={
+            'sample_id':'CUSTODY-1','batch_id':'BATCH-1','event_type':'laboratory_receipt',
+            'from_party':'Courier','to_party':'Laboratory','transfer_method':'courier',
+            'seal_number':'SEAL-001','condition':'sealed','location':'Laboratory',
+            'occurred_at_utc':'2026-12-10T10:00:00Z','signature_evidence':'laboratory-signature-ref',
+            'discrepancy_notes':None,
+        },
+    )
+    assert second.status_code==201
+    history=client.get(f'/projects/{p}/samples/CUSTODY-1/custody',headers=h)
+    assert history.status_code==200
+    assert [row['event_type'] for row in history.json()] == ['sealed','laboratory_receipt']
+
+
 def test_attachment_success_and_duplicate_is_idempotent(ctx,client):
     from PIL import Image
     import io

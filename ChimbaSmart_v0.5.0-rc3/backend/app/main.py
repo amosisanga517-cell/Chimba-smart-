@@ -15,7 +15,7 @@ from .engines import ENGINES,DISCLAIMER,quick
 from .engines.resource import derive_gempy_contacts,derive_loop_inputs
 from .csv_import import parse_drillhole_csv, parse_drillhole_xlsx, MAX_BYTES
 from .db import Base,engine,get_db,SessionLocal
-from .models import (Organization,GeologicalRecordCorrection,User,Project,ProjectMember,Record,SyncConflict,Job,Attachment,Sample,Assay,QAWaiver,
+from .models import (Organization,GeologicalRecordCorrection,ImportManifest,SampleCustodyEvent,User,Project,ProjectMember,Record,SyncConflict,Job,Attachment,Sample,Assay,QAWaiver,
                      RefreshSession,PasswordResetToken,AuditEvent,utcnow,DensityMeasurement,GeologicalStructure,
                      GeophysicalSurvey,ERTElectrode,ERTMeasurement)
 from .schemas import *
@@ -36,6 +36,20 @@ bearer=HTTPBearer(auto_error=False)
 if config.AUTO_CREATE_TABLES: Base.metadata.create_all(bind=engine)  # prod: tumia alembic
 canon=lambda p: json.dumps(p,sort_keys=True,separators=(',',':'),ensure_ascii=False)
 sha=lambda p: hashlib.sha256(canon(p).encode()).hexdigest()
+def import_manifest(db,project_id,record_type,file_name,raw,format_name,user,parsed,imported,status='completed',rejected=None):
+    username=getattr(user,'username',getattr(user,'id','unknown'))
+    manifest=ImportManifest(
+        id=str(uuid.uuid4()),project_id=project_id,record_type=record_type,
+        filename=(file_name or 'import')[:255],file_sha256=hashlib.sha256(raw).hexdigest(),
+        format=format_name,mapping_json=canon({'record_type':record_type,'mapping':'header_to_typed_schema'}),
+        software_version=app.version,importing_user_id=user.id,importing_username=username,
+        total_rows=parsed.get('row_count',0),accepted_rows=len(imported),
+        rejected_rows=len(rejected or []),duplicate_rows=0,warning_count=len(parsed.get('warnings',[])),
+        status=status,rejected_json=canon(rejected) if rejected else None,
+        created_at_utc=utcnow(),
+    )
+    db.add(manifest); db.flush()
+    return manifest
 def attachments_dir():
     return os.getenv('ATTACHMENTS_DIR',os.path.join(os.path.dirname(__file__),'..','data','attachments'))
 def current_user(creds:HTTPAuthorizationCredentials|None=Depends(bearer),db:Session=Depends(get_db)):
@@ -561,11 +575,18 @@ async def import_geological_csv(pid:str,request:Request,record_type:str=Form(...
     raw=await file.read(MAX_BYTES+1)
     if len(raw)>MAX_BYTES:
         raise HTTPException(413,'CSV imezidi 10 MB')
+    file_sha=hashlib.sha256(raw).hexdigest()
+    prior=db.query(ImportManifest).filter_by(project_id=pid,record_type=record_type,file_sha256=file_sha).first()
+    if prior:
+        raise HTTPException(409,detail={'message':'Faili hii tayari imeingizwa; rekodi hazijarudishwa mara mbili.','manifest_id':prior.id,'status':prior.status})
     filename=(file.filename or '').lower()
     parsed=(parse_drillhole_xlsx(raw,record_type) if filename.endswith('.xlsx')
             else parse_drillhole_csv(raw,record_type))
     if not parsed['ok']:
-        raise HTTPException(422,detail={'message':'CSV ina makosa; hakuna rekodi iliyoingizwa.','row_count':parsed['row_count'],'errors':parsed['errors']})
+        import_manifest(db,pid,record_type,file.filename or 'import',raw,'xlsx' if filename.endswith('.xlsx') else 'csv',
+                       user,parsed,[],status='rejected',rejected=parsed['errors'])
+        db.commit()
+        raise HTTPException(422,detail={'message':'CSV/XLSX ina makosa; hakuna rekodi iliyoingizwa.','row_count':parsed['row_count'],'errors':parsed['errors']})
     now=datetime.now(timezone.utc); imported=[]
     try:
         for payload in parsed['rows']:
@@ -582,11 +603,14 @@ async def import_geological_csv(pid:str,request:Request,record_type:str=Form(...
         audit(db,request,'geology.csv_import',actor_id=user.id,project_id=pid,
               resource_type='geological_csv',resource_id=record_type,
               details={'record_type':record_type,'rows':len(imported),'filename':(file.filename or '')[:255]})
+        manifest=import_manifest(db,pid,record_type,file.filename or 'import',raw,
+                                'xlsx' if filename.endswith('.xlsx') else 'csv',user,parsed,imported,status='completed')
         db.commit()
     except Exception as exc:
         db.rollback()
         raise HTTPException(422,detail={'message':'Import imesitishwa; hakuna rekodi iliyohifadhiwa.','error':str(exc)[:500]}) from exc
-    return {'ok':True,'record_type':record_type,'imported':len(imported),'record_uuids':imported}
+    return {'ok':True,'record_type':record_type,'imported':len(imported),'record_uuids':imported,
+            'manifest_id':manifest.id,'file_sha256':manifest.file_sha256}
 
 
 @app.post('/projects/{pid}/drillholes/csv-import')
@@ -599,10 +623,17 @@ async def import_drillhole_csv(pid:str,request:Request,record_type:str=Form(...)
     if len(raw)>MAX_BYTES:
         raise HTTPException(413,'CSV imezidi 10 MB')
     filename=(file.filename or '').lower()
+    file_sha=hashlib.sha256(raw).hexdigest()
+    prior=db.query(ImportManifest).filter_by(project_id=pid,record_type=record_type,file_sha256=file_sha).first()
+    if prior:
+        raise HTTPException(409,detail={'message':'Faili hii tayari imeingizwa; rekodi hazijarudishwa mara mbili.','manifest_id':prior.id,'status':prior.status})
     parsed=(parse_drillhole_xlsx(raw,record_type) if filename.endswith('.xlsx')
             else parse_drillhole_csv(raw,record_type))
     if not parsed['ok']:
-        raise HTTPException(422,detail={'message':'CSV ina makosa; hakuna rekodi iliyoingizwa.','row_count':parsed['row_count'],'errors':parsed['errors']})
+        import_manifest(db,pid,record_type,file.filename or 'import',raw,'xlsx' if filename.endswith('.xlsx') else 'csv',
+                       user,parsed,[],status='rejected',rejected=parsed['errors'])
+        db.commit()
+        raise HTTPException(422,detail={'message':'CSV/XLSX ina makosa; hakuna rekodi iliyoingizwa.','row_count':parsed['row_count'],'errors':parsed['errors']})
     now=datetime.now(timezone.utc); imported=[]
     try:
         for payload in parsed['rows']:
@@ -618,12 +649,15 @@ async def import_drillhole_csv(pid:str,request:Request,record_type:str=Form(...)
             imported.append(record_uuid)
         audit(db,request,'drillhole.csv_import',actor_id=user.id,project_id=pid,resource_type='drillhole_csv',
               resource_id=record_type,details={'record_type':record_type,'rows':len(imported),'filename':(file.filename or '')[:255]})
+        manifest=import_manifest(db,pid,record_type,file.filename or 'import',raw,
+                                'xlsx' if filename.endswith('.xlsx') else 'csv',user,parsed,imported,status='completed')
         db.commit()
     except Exception as exc:
         db.rollback()
         raise HTTPException(422,detail={'message':'Import imesitishwa; hakuna rekodi iliyohifadhiwa. Hakiki CSV na utegemezi wa collar.', 'error':str(exc)[:500]}) from exc
     return {'ok':True,'record_type':record_type,'imported':len(imported),'record_uuids':imported,
-            'detail':'CSV imeingizwa kwa transaction moja. Rekodi zimeongezwa kwenye historia ya mradi.'}
+            'detail':'CSV imeingizwa kwa transaction moja. Rekodi zimeongezwa kwenye historia ya mradi.',
+            'manifest_id':manifest.id,'file_sha256':manifest.file_sha256}
 
 @app.get('/projects/{pid}/geology-data')
 def geology_data(pid:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
@@ -690,6 +724,63 @@ def list_project_samples(pid:str,user:User=Depends(current_user),db:Session=Depe
             'deleted_at_utc':record.deleted_at_utc.isoformat() if record and record.deleted_at_utc else None,
         })
     return {'project_id':pid,'samples':result}
+
+
+@app.get('/projects/{pid}/imports')
+def list_import_manifests(pid:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    require_permission(db,user,pid,'report')
+    rows=db.query(ImportManifest).filter_by(project_id=pid).order_by(ImportManifest.created_at_utc.desc()).all()
+    return [{
+        'id':row.id,'record_type':row.record_type,'filename':row.filename,'file_sha256':row.file_sha256,
+        'format':row.format,'software_version':row.software_version,'importing_username':row.importing_username,
+        'total_rows':row.total_rows,'accepted_rows':row.accepted_rows,'rejected_rows':row.rejected_rows,
+        'duplicate_rows':row.duplicate_rows,'warning_count':row.warning_count,'status':row.status,
+        'rejected':json.loads(row.rejected_json) if row.rejected_json else [],
+        'created_at_utc':row.created_at_utc,
+    } for row in rows]
+
+
+@app.post('/projects/{pid}/samples/{sample_id}/custody',status_code=201)
+def create_custody_event(pid:str,sample_id:str,b:CustodyEventIn,request:Request,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    require_permission(db,user,pid,'update')
+    normalized=sample_id.strip().upper()
+    if b.sample_id.strip().upper()!=normalized:
+        raise HTTPException(422,'sample_id in request path and body must match')
+    if not db.query(Sample).filter_by(project_id=pid,sample_id=normalized).first():
+        raise HTTPException(404,'Sample haipo kwenye mradi')
+    event=SampleCustodyEvent(
+        id=str(uuid.uuid4()),project_id=pid,sample_id=normalized,
+        batch_id=b.batch_id.strip().upper() if b.batch_id else None,
+        event_type=b.event_type,from_party=b.from_party,to_party=b.to_party,
+        transfer_method=b.transfer_method,seal_number=b.seal_number,condition=b.condition,
+        location=b.location,occurred_at_utc=b.occurred_at_utc,
+        signature_evidence=b.signature_evidence,discrepancy_notes=b.discrepancy_notes,
+        actor_id=user.id,actor_username=user.username,created_at_utc=utcnow(),
+    )
+    db.add(event)
+    audit(db,request,'sample.custody_event',actor_id=user.id,project_id=pid,
+          resource_type='sample_custody',resource_id=event.id,
+          details={'sample_id':normalized,'event_type':b.event_type,'seal_number':b.seal_number})
+    db.commit()
+    return {'id':event.id,'project_id':pid,'sample_id':normalized,'batch_id':event.batch_id,
+            'event_type':event.event_type,'occurred_at_utc':event.occurred_at_utc,
+            'condition':event.condition,'created_at_utc':event.created_at_utc}
+
+
+@app.get('/projects/{pid}/samples/{sample_id}/custody')
+def list_custody_events(pid:str,sample_id:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    require_permission(db,user,pid,'report')
+    normalized=sample_id.strip().upper()
+    rows=db.query(SampleCustodyEvent).filter_by(project_id=pid,sample_id=normalized).order_by(
+        SampleCustodyEvent.occurred_at_utc.asc(),SampleCustodyEvent.created_at_utc.asc()).all()
+    return [{
+        'id':row.id,'sample_id':row.sample_id,'batch_id':row.batch_id,'event_type':row.event_type,
+        'from_party':row.from_party,'to_party':row.to_party,'transfer_method':row.transfer_method,
+        'seal_number':row.seal_number,'condition':row.condition,'location':row.location,
+        'occurred_at_utc':row.occurred_at_utc,'signature_evidence':row.signature_evidence,
+        'discrepancy_notes':row.discrepancy_notes,'actor_username':row.actor_username,
+        'created_at_utc':row.created_at_utc,
+    } for row in rows]
 
 
 @app.post('/projects/{pid}/qa/waivers',status_code=201)
